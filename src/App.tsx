@@ -1,0 +1,435 @@
+// MeritLab — app shell: auth gate (email/password only), splash,
+// sidebar + top bar, search, Ask-a-question modal, theme, presence
+// heartbeat, and the Store provider for all pages.
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Home, BookOpen, ClipboardList, Trophy, Swords, Zap, Castle, Users,
+  Ghost, MessageCircle, Megaphone, User, Flame, Bell, Search, ChevronDown,
+  LogOut, ShieldCheck, Clock,
+} from "lucide-react";
+import {
+  useAuth, useProfile, useUsers, useSubjects, useClasses, useChapters,
+  useRecordings, usePracticeFiles, useTests, useQuestions, useResults,
+  useQueries, useNotices, useGuilds, useDuels, useTugMatches, useWallSettings,
+  fbSignIn, fbSignUp, fbResetPassword, fbSignOut, touchPresence, isAdminUser,
+  updateProfileDoc, postQuery, type PageId,
+} from "./firebase";
+import { StoreContext, useStore, type Store, type NavParams } from "./store";
+import { Avatar, Modal, SubjectIcon } from "./ui";
+import { HomePage, CoursesPage } from "./pages/home";
+import { PracticePage, DuelsPage, TugPage } from "./pages/practice";
+import { GuildsPage, WallPage, OnlinePage, QueryPage, NoticesPage, LeaderboardPage } from "./pages/social";
+import { ProfilePage, AdminPage } from "./pages/admin";
+
+const NAV: { id: PageId; label: string; icon: React.ReactNode }[] = [
+  { id: "home", label: "Home", icon: <Home size={19} /> },
+  { id: "courses", label: "Courses", icon: <BookOpen size={19} /> },
+  { id: "practice", label: "Practice tests", icon: <ClipboardList size={19} /> },
+  { id: "leaderboard", label: "Leaderboard", icon: <Trophy size={19} /> },
+  { id: "duels", label: "Duels", icon: <Swords size={19} /> },
+  { id: "tug", label: "Tug of War", icon: <Zap size={19} /> },
+  { id: "guilds", label: "Guild Wars", icon: <Castle size={19} /> },
+  { id: "online", label: "Who's online", icon: <Users size={19} /> },
+  { id: "wall", label: "Wall of Shame", icon: <Ghost size={19} /> },
+  { id: "query", label: "Query Board", icon: <MessageCircle size={19} /> },
+  { id: "notices", label: "Notice Board", icon: <Megaphone size={19} /> },
+  { id: "profile", label: "Profile", icon: <User size={19} /> },
+];
+
+function effectiveTheme(pref: "light" | "dark" | "auto"): "light" | "dark" {
+  if (pref === "auto") return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  return pref;
+}
+
+export default function App() {
+  const authState = useAuth();
+  return authState.status === "loading" ? (
+    <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", background: "#0a1128", color: "#fff" }}>
+      <div style={{ textAlign: "center" }}><div className="logo-mark" style={{ margin: "0 auto 12px" }}>M</div>Loading MeritLab…</div>
+    </div>
+  ) : authState.status === "out" || !authState.user ? (
+    <LoginPage />
+  ) : (
+    <AuthedApp uid={authState.user.uid} isAdmin={isAdminUser(authState.user)} email={authState.user.email ?? ""} />
+  );
+}
+
+function AuthedApp(props: { uid: string; isAdmin: boolean; email: string }) {
+  const profile = useProfile(props.uid);
+  const [page, setPage] = useState<PageId>("home");
+  const [params, setParams] = useState<NavParams>({});
+  const [toastMsg, setToastMsg] = useState("");
+  const [askOpen, setAskOpen] = useState(false);
+  const [showSplash, setShowSplash] = useState(false);
+  const [themePref, setThemePref] = useState<"light" | "dark" | "auto">("dark");
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const users = useUsers();
+  const subjects = useSubjects();
+  const classes = useClasses();
+  const chapters = useChapters();
+  const recordings = useRecordings();
+  const files = usePracticeFiles();
+  const tests = useTests();
+  const questions = useQuestions();
+  const results = useResults();
+  const queries = useQueries();
+  const notices = useNotices();
+  const guilds = useGuilds();
+  const duels = useDuels();
+  const tug = useTugMatches();
+  const wall = useWallSettings();
+
+  const toast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToastMsg(""), 3500);
+  }, []);
+
+  const go = useCallback((p: PageId, p2: NavParams = {}) => {
+    setPage(p);
+    setParams(p2);
+    window.scrollTo(0, 0);
+  }, []);
+
+  // Presence: heartbeat every 60s while the app is open.
+  useEffect(() => {
+    if (!profile) return;
+    void touchPresence(props.uid, profile);
+    const t = setInterval(() => { void touchPresence(props.uid, profile); }, 60_000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.uid, profile?.lastActiveDay]);
+
+  // Splash on new tab / reload when the toggle is on.
+  useEffect(() => {
+    if (profile?.showSplash) setShowSplash(true);
+  }, [profile?.showSplash]);
+
+  // Theme from the profile.
+  useEffect(() => {
+    if (profile) setThemePref(profile.theme);
+  }, [profile?.theme]);
+  const theme = effectiveTheme(themePref);
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+  }, [theme]);
+
+  const store: Store | null = useMemo(() => {
+    if (!profile) return null;
+    return {
+      user: { uid: props.uid, email: props.email } as Store["user"],
+      profile, isAdmin: props.isAdmin,
+      users, subjects, classes, chapters, recordings, files, tests, questions,
+      results, queries, notices, guilds, duels, tug, wall,
+      page, params, go, toast,
+      openAsk: () => setAskOpen(true),
+      theme,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile, props.uid, props.isAdmin, users, subjects, classes, chapters, recordings, files, tests, questions, results, queries, notices, guilds, duels, tug, wall, page, params, go, toast, theme]);
+
+  if (!profile) {
+    return (
+      <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", background: "#0a1128", color: "#fff" }}>
+        <div style={{ textAlign: "center", maxWidth: 420, padding: 20 }}>
+          <div className="logo-mark" style={{ margin: "0 auto 12px" }}>M</div>
+          <h2>Setting up your profile…</h2>
+          <p style={{ color: "#93a1c7" }}>If this stays here, your account record wasn&apos;t created. Sign out and sign up again.</p>
+          <button className="btn" style={{ marginTop: 14 }} onClick={() => void fbSignOut()}>Sign out</button>
+        </div>
+      </div>
+    );
+  }
+
+  if (profile.status === "pending") {
+    return (
+      <div className="login-wrap">
+        <div className="login-card" style={{ textAlign: "center" }}>
+          <Clock size={34} color="#2f7bff" />
+          <h1 style={{ marginTop: 12 }}>Waiting for approval</h1>
+          <p className="sub">Hi {profile.displayName} — your account is created, but the academy hasn&apos;t approved it yet. One visit to the portal after approval and you&apos;re in.</p>
+          <button className="btn" style={{ marginTop: 18 }} onClick={() => void fbSignOut()}>Sign out</button>
+        </div>
+      </div>
+    );
+  }
+  if (profile.status === "rejected") {
+    return (
+      <div className="login-wrap">
+        <div className="login-card" style={{ textAlign: "center" }}>
+          <h1>Account not approved</h1>
+          <p className="sub">This account was not approved by the academy. Please contact the academy if you think this is a mistake.</p>
+          <button className="btn" style={{ marginTop: 18 }} onClick={() => void fbSignOut()}>Sign out</button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!store) return null;
+
+  // Full-screen pages render without the sidebar shell.
+  if (page === "guilds") {
+    return (
+      <StoreContext.Provider value={store}>
+        <GuildsPage />
+        {toastMsg ? <div className="toast">✓ {toastMsg}</div> : null}
+      </StoreContext.Provider>
+    );
+  }
+  if (page === "wall") {
+    return (
+      <StoreContext.Provider value={store}>
+        <WallPage />
+        {toastMsg ? <div className="toast">✓ {toastMsg}</div> : null}
+      </StoreContext.Provider>
+    );
+  }
+
+  return (
+    <StoreContext.Provider value={store}>
+      <div className="app">
+        <div className="wave-bg" />
+        <aside className="sidebar">
+          <div className="logo-row"><span className="logo-mark">M</span><span>MeritLab</span></div>
+          <nav className="nav">
+            {NAV.map((n) => (
+              <button key={n.id} className={`nav-item ${page === n.id ? "active" : ""}`} onClick={() => go(n.id)}>
+                {n.icon}<span>{n.label}</span>
+              </button>
+            ))}
+            {props.isAdmin ? (
+              <button className={`nav-item ${page === "admin" ? "active" : ""}`} onClick={() => go("admin")}>
+                <ShieldCheck size={19} /><span>Admin</span>
+              </button>
+            ) : null}
+          </nav>
+          <div className="nav-section">Subjects</div>
+          {subjects.map((s) => (
+            <button key={s.id} className="subject-row" onClick={() => go("courses", { subject: s.id })}>
+              <SubjectIcon icon={s.icon} color={s.color} /><span>{s.name}</span>
+            </button>
+          ))}
+          <button className="sidebar-user" onClick={() => go("profile")}>
+            <Avatar name={profile.displayName} photoUrl={profile.photoUrl} size={36} />
+            <span className="uinfo">{profile.displayName}<small>{profile.role === "admin" ? "Admin" : "Student"}</small></span>
+            <ChevronDown size={16} className="chev" />
+          </button>
+        </aside>
+
+        <main className="main">
+          <TopBar onSignOut={() => void fbSignOut()} />
+          {page === "home" ? <HomePage /> : null}
+          {page === "courses" ? <CoursesPage /> : null}
+          {page === "practice" ? <PracticePage /> : null}
+          {page === "leaderboard" ? <LeaderboardPage /> : null}
+          {page === "duels" ? <DuelsPage /> : null}
+          {page === "tug" ? <TugPage /> : null}
+          {page === "online" ? <OnlinePage /> : null}
+          {page === "query" ? <QueryPage /> : null}
+          {page === "notices" ? <NoticesPage /> : null}
+          {page === "profile" ? <ProfilePage theme={theme} onTheme={(t) => {
+            setThemePref(t);
+            void updateProfileDoc(profile.id, { theme: t });
+          }} /> : null}
+          {page === "admin" ? <AdminPage /> : null}
+        </main>
+      </div>
+
+      {showSplash ? (
+        <div className="splash" onClick={() => setShowSplash(false)}>
+          <div>
+            <div className="splash-script">welcome</div>
+            <div className="splash-sub">to MeritLab</div>
+          </div>
+          <div className="splash-hint">Tap anywhere to skip</div>
+        </div>
+      ) : null}
+
+      {askOpen ? <AskModal onClose={() => setAskOpen(false)} onPosted={() => { setAskOpen(false); toast("Question posted. You'll see replies right here."); go("query"); }} /> : null}
+      {toastMsg ? <div className="toast">✓ {toastMsg}</div> : null}
+    </StoreContext.Provider>
+  );
+}
+
+function TopBar(props: { onSignOut: () => void }) {
+  const store = useStore();
+  const [q, setQ] = useState("");
+  const [focused, setFocused] = useState(false);
+  const results = useMemo(() => {
+    if (q.trim().length < 2) return [];
+    const needle = q.toLowerCase();
+    return store.chapters
+      .filter((c) => c.title.toLowerCase().includes(needle) || (store.classes.find((x) => x.id === c.classId)?.teacher ?? "").toLowerCase().includes(needle))
+      .slice(0, 6);
+  }, [q, store.chapters, store.classes]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        document.getElementById("top-search")?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  return (
+    <div className="topbar">
+      <div className="search-pill" style={{ position: "relative" }}>
+        <Search size={16} />
+        <input id="top-search" placeholder="Search chapters, teachers... Ctrl K" value={q}
+          onChange={(e) => setQ(e.target.value)} onFocus={() => setFocused(true)} onBlur={() => setTimeout(() => setFocused(false), 150)} />
+        <kbd>Ctrl K</kbd>
+        {focused && results.length > 0 ? (
+          <div className="search-results">
+            {results.map((c) => {
+              const cls = store.classes.find((x) => x.id === c.classId);
+              return (
+                <button key={c.id} onClick={() => { setQ(""); store.go("courses", { chapter: c.id }); }}>
+                  Ch. {c.number} — {c.title} · {cls?.teacher ?? ""}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+      </div>
+      <div className="top-right">
+        <span className="streak-pill"><Flame size={16} /> {store.profile.streak}</span>
+        <button className="icon-btn" onClick={() => store.go("notices")} aria-label="Notices"><Bell size={18} /></button>
+        <button className="icon-btn" onClick={props.onSignOut} aria-label="Sign out"><LogOut size={18} /></button>
+        <Avatar name={store.profile.displayName} photoUrl={store.profile.photoUrl} size={38} />
+      </div>
+    </div>
+  );
+}
+
+function AskModal(props: { onClose: () => void; onPosted: () => void }) {
+  const store = useStore();
+  const [title, setTitle] = useState("");
+  const [subject, setSubject] = useState("");
+  const [chapterId, setChapterId] = useState("");
+  const [details, setDetails] = useState("");
+  const [error, setError] = useState("");
+  const [posting, setPosting] = useState(false);
+  const chapters = subject ? store.chapters.filter((c) => {
+    const subjId = store.subjects.find((s) => s.name === subject)?.id;
+    return c.subjectId === subjId;
+  }) : [];
+  const chapter = chapters.find((c) => c.id === chapterId);
+
+  async function post() {
+    if (title.trim().length < 10) {
+      setError("Write your question in a full sentence (at least 10 characters).");
+      return;
+    }
+    setPosting(true);
+    try {
+      await postQuery({
+        authorId: store.profile.id, authorName: store.profile.displayName,
+        subject: subject || "Mathematics", chapterId: chapterId || "",
+        chapterTitle: chapter ? `Ch. ${chapter.number} — ${chapter.title}` : "",
+        title: title.trim(), details: details.trim(),
+      });
+      props.onPosted();
+    } catch {
+      setError("Could not post — check your connection.");
+      setPosting(false);
+    }
+  }
+
+  return (
+    <Modal title="Ask a question" onClose={props.onClose}
+      footer={<><button className="btn btn-ghost" onClick={props.onClose}>Cancel</button><button className="btn" disabled={posting} onClick={() => void post()}>{posting ? "Posting…" : "Post question"}</button></>}>
+      <p className="sub" style={{ marginBottom: 14 }}>Teachers and classmates can see it and reply.</p>
+      <div className="field"><label>Your question</label>
+        <input className="input" placeholder="e.g. Why is the field inside a conductor zero?" value={title} onChange={(e) => { setTitle(e.target.value); setError(""); }} />
+        {error ? <span className="error-text">{error}</span> : null}
+      </div>
+      <div className="field"><label>Subject</label>
+        <div className="pill-row">
+          {["Mathematics", "Physics", "English"].map((s) => (
+            <button key={s} type="button" className={`tab ${subject === s ? "active" : ""}`} onClick={() => { setSubject(s); setChapterId(""); }}>{s}</button>
+          ))}
+        </div>
+      </div>
+      <div className="field"><label>Chapter (optional)</label>
+        <select className="select" disabled={!subject} value={chapterId} onChange={(e) => setChapterId(e.target.value)}>
+          <option value="">{subject ? "Choose a chapter…" : "Choose a subject first"}</option>
+          {chapters.map((c) => {
+            const cls = store.classes.find((x) => x.id === c.classId);
+            return <option key={c.id} value={c.id}>Ch. {c.number} — {c.title} ({cls?.name ?? ""})</option>;
+          })}
+        </select>
+      </div>
+      <div className="field"><label>Details (optional)</label>
+        <textarea className="textarea" placeholder="What have you tried? Which lecture or worksheet question is it from?" value={details} onChange={(e) => setDetails(e.target.value)} />
+      </div>
+    </Modal>
+  );
+}
+
+function LoginPage() {
+  const [mode, setMode] = useState<"in" | "up" | "reset">("in");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [info, setInfo] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit() {
+    setError(""); setInfo("");
+    if (!email.trim() || !password) { setError("Enter your email and password."); return; }
+    setBusy(true);
+    try {
+      if (mode === "in") await fbSignIn(email, password);
+      else if (mode === "up") {
+        if (name.trim().length < 2) { setError("Enter your display name."); setBusy(false); return; }
+        await fbSignUp(name, email, password);
+        setInfo("Account created. If this is your first time, the admin approves new students before they can enter.");
+      } else {
+        await fbResetPassword(email);
+        setInfo("Password reset email sent — check your inbox.");
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Something went wrong.");
+    }
+    setBusy(false);
+  }
+
+  return (
+    <div className="login-wrap">
+      <div className="login-card">
+        <div className="logo-row" style={{ padding: "0 0 14px" }}><span className="logo-mark">M</span><span style={{ fontSize: 22 }}>MeritLab</span></div>
+        <h1>Every class. Every test. One place.</h1>
+        <p className="sub">The MeritLab student portal for HSSC Physics, Mathematics, English and General Maths.</p>
+        {mode === "up" ? (
+          <div className="field"><label>Display name</label><input className="input" placeholder="e.g. Meraj Khan" value={name} onChange={(e) => setName(e.target.value)} /></div>
+        ) : null}
+        <div className="field"><label>Email</label><input className="input" type="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+        {mode !== "reset" ? (
+          <div className="field"><label>Password</label><input className="input" type="password" placeholder="Your password" value={password} onChange={(e) => setPassword(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void submit(); }} /></div>
+        ) : null}
+        {error ? <p className="error-text" style={{ marginBottom: 10 }}>{error}</p> : null}
+        {info ? <p style={{ color: "var(--green)", fontSize: 13, marginBottom: 10 }}>{info}</p> : null}
+        <button className="btn" style={{ width: "100%" }} disabled={busy} onClick={() => void submit()}>
+          {busy ? "Please wait…" : mode === "in" ? "Sign in" : mode === "up" ? "Create account" : "Send reset email"}
+        </button>
+        <div style={{ display: "flex", justifyContent: "space-between", marginTop: 14 }}>
+          {mode === "in" ? (
+            <>
+              <button className="link-btn" onClick={() => setMode("up")}>Create an account</button>
+              <button className="link-btn" onClick={() => setMode("reset")}>Forgot password?</button>
+            </>
+          ) : (
+            <button className="link-btn" onClick={() => setMode("in")}>Back to sign in</button>
+          )}
+        </div>
+        <p className="sub" style={{ marginTop: 16, fontSize: 12 }}>Sign in with email and password. New students wait for admin approval before they can enter.</p>
+      </div>
+    </div>
+  );
+}

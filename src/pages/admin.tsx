@@ -1,0 +1,463 @@
+// Profile + Admin panel.
+
+import { useEffect, useState } from "react";
+import {
+  User, Sun, Moon, Monitor, Trash2, Plus, Pencil, Megaphone, Ghost,
+  BookOpen, Users, ClipboardList, Database, Check,
+} from "lucide-react";
+import {
+  updateProfileDoc, setUserStatus, deleteUserDoc, saveNotice, deleteNotice,
+  saveWallSettings, seedFirestore, adminAdd, adminUpdate, adminDelete,
+  type UserProfile,
+} from "../firebase";
+import { useStore, chaptersOfClass } from "../store";
+import { Avatar, Chip, EmptyState, Modal } from "../ui";
+
+/* ------------------------------------------------------------------ */
+/* Profile                                                             */
+/* ------------------------------------------------------------------ */
+
+export function ProfilePage(props: { theme: "light" | "dark"; onTheme: (t: "light" | "dark" | "auto") => void }) {
+  const store = useStore();
+  const me = store.profile;
+  const [name, setName] = useState(me.displayName);
+  const [photoUrl, setPhotoUrl] = useState(me.photoUrl);
+  const [saving, setSaving] = useState(false);
+  const memberSince = new Date(me.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+
+  async function save() {
+    setSaving(true);
+    try {
+      await updateProfileDoc(me.id, { displayName: name.trim() || me.displayName, photoUrl: photoUrl.trim() });
+      store.toast("Profile saved.");
+    } catch {
+      store.toast("Could not save — check your connection.");
+    }
+    setSaving(false);
+  }
+
+  return (
+    <div className="page">
+      <div className="page-head">
+        <h1>Profile</h1>
+        <p className="sub">Change how you appear on MeritLab, and how the portal looks for you.</p>
+      </div>
+      <div className="card" style={{ marginBottom: 16 }}>
+        <h3>Photo and name</h3>
+        <p className="sub" style={{ margin: "4px 0 16px" }}>This is how your teachers and classmates see you on the portal.</p>
+        <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
+          <Avatar name={name || me.displayName} photoUrl={photoUrl} size={72} />
+          <div style={{ flex: 1, minWidth: 220 }}>
+            <div className="field"><label>Display name</label>
+              <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
+            </div>
+            <div className="field"><label>Photo link (paste an image URL)</label>
+              <input className="input" placeholder="https://…/photo.jpg" value={photoUrl} onChange={(e) => setPhotoUrl(e.target.value)} />
+            </div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button className="btn btn-sm" disabled={saving} onClick={() => void save()}>{saving ? "Saving…" : "Save"}</button>
+              {photoUrl ? <button className="btn btn-ghost btn-sm" onClick={() => setPhotoUrl("")}>Remove photo</button> : null}
+            </div>
+            <p className="sub" style={{ marginTop: 8 }}>Email: {me.email} — your email can&apos;t be changed here.</p>
+          </div>
+        </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 16 }}>
+        <h3>Appearance</h3>
+        <p className="sub" style={{ margin: "4px 0 14px" }}>Choose light, dark, or follow your device&apos;s setting.</p>
+        <div className="theme-cards">
+          {([
+            { id: "light", label: "Light", icon: <Sun size={20} /> },
+            { id: "dark", label: "Dark", icon: <Moon size={20} /> },
+            { id: "auto", label: "Auto", icon: <Monitor size={20} /> },
+          ] as const).map((t) => (
+            <button key={t.id} className={`theme-card ${me.theme === t.id ? "sel" : ""}`} onClick={() => props.onTheme(t.id)}>
+              {t.icon}<div style={{ marginTop: 6 }}>{t.label}</div>
+            </button>
+          ))}
+        </div>
+        <p className="sub" style={{ marginTop: 10 }}>Current: {props.theme === "light" ? "Light" : "Dark"} theme.</p>
+      </div>
+
+      <div className="card" style={{ marginBottom: 16 }}>
+        <h3>Welcome animation</h3>
+        <p className="sub" style={{ margin: "4px 0 12px" }}>Plays when you open the portal in a new tab or reload. Tap anywhere to skip it.</p>
+        <label style={{ display: "flex", gap: 10, alignItems: "center", fontWeight: 600 }}>
+          <input type="checkbox" checked={me.showSplash} onChange={(e) => void updateProfileDoc(me.id, { showSplash: e.target.checked })} />
+          Play the welcome animation
+        </label>
+      </div>
+
+      <div className="card">
+        <h3>Account</h3>
+        <div className="user-row"><span style={{ flex: 1 }}>Role</span><Chip tone={me.role === "admin" ? "blue" : "grey"}>{me.role === "admin" ? "Admin" : "Student"}</Chip></div>
+        <div className="user-row"><span style={{ flex: 1 }}>Sign in with</span><strong>Email</strong></div>
+        <div className="user-row"><span style={{ flex: 1 }}>Member since</span><strong>{memberSince}</strong></div>
+        <div className="user-row"><span style={{ flex: 1 }}>Status</span><Chip tone={me.status === "approved" ? "green" : "yellow"}>{me.status}</Chip></div>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Admin                                                               */
+/* ------------------------------------------------------------------ */
+
+type AdminTab = "overview" | "students" | "content" | "wall" | "notices";
+
+export function AdminPage() {
+  const store = useStore();
+  const [tab, setTab] = useState<AdminTab>("overview");
+  if (!store.isAdmin) {
+    return (
+      <div className="page">
+        <div className="card"><EmptyState icon={<User size={26} />} title="Admin only" sub="This page is only for the portal admin." /></div>
+      </div>
+    );
+  }
+  return (
+    <div className="page">
+      <div className="page-head">
+        <h1>Admin</h1>
+        <p className="sub">Manage students, content, the Wall of Shame and notices.</p>
+      </div>
+      <div className="admin-tabs">
+        {(["overview", "students", "content", "wall", "notices"] as const).map((t) => (
+          <button key={t} className={`tab ${tab === t ? "active" : ""}`} onClick={() => setTab(t)}>
+            {t === "overview" ? "Overview" : t === "students" ? "Students" : t === "content" ? "Content" : t === "wall" ? "Wall of Shame" : "Notices"}
+          </button>
+        ))}
+      </div>
+      {tab === "overview" ? <AdminOverview /> : null}
+      {tab === "students" ? <AdminStudents /> : null}
+      {tab === "content" ? <AdminContent /> : null}
+      {tab === "wall" ? <AdminWall /> : null}
+      {tab === "notices" ? <AdminNotices /> : null}
+    </div>
+  );
+}
+
+function AdminOverview() {
+  const store = useStore();
+  const pending = store.users.filter((u) => u.status === "pending").length;
+  return (
+    <div className="stat-cards">
+      <div className="card"><div className="sub">Students</div><div className="big">{store.users.length}</div><div className="sub">{pending} waiting for approval</div></div>
+      <div className="card"><div className="sub">Classes</div><div className="big">{store.classes.length}</div><div className="sub">{store.chapters.length} chapters · {store.recordings.length} recordings</div></div>
+      <div className="card"><div className="sub">Tests taken</div><div className="big">{store.results.filter((r) => !r.practice).length}</div><div className="sub">{store.results.filter((r) => r.practice).length} custom practice runs</div></div>
+      <div className="card"><div className="sub">Questions</div><div className="big">{store.queries.length}</div><div className="sub">{store.queries.filter((q) => q.status === "open").length} open</div></div>
+      <div className="card"><div className="sub">Guilds</div><div className="big">{store.guilds.length}</div><div className="sub">{store.guilds.reduce((a, g) => a + g.members.length, 0)} members in guilds</div></div>
+      <div className="card"><div className="sub">Notices</div><div className="big">{store.notices.length}</div><div className="sub">{store.duels.length} duels · {store.tug.length} tug matches</div></div>
+    </div>
+  );
+}
+
+function AdminStudents() {
+  const store = useStore();
+  const [confirmDelete, setConfirmDelete] = useState<UserProfile | null>(null);
+  const pending = store.users.filter((u) => u.status === "pending");
+  const rest = store.users.filter((u) => u.status !== "pending").sort((a, b) => b.createdAt - a.createdAt);
+  return (
+    <div>
+      <div className="section-head"><h2>Waiting for approval ({pending.length})</h2></div>
+      <div className="card">
+        {pending.length === 0 ? <EmptyState icon={<Users size={26} />} title="Nobody waiting" sub="New signups will appear here for approval." /> : pending.map((u) => (
+          <UserRowAdmin key={u.id} u={u} onDelete={() => setConfirmDelete(u)} />
+        ))}
+      </div>
+      <div className="section-head"><h2>All students</h2></div>
+      <div className="card">
+        {rest.map((u) => <UserRowAdmin key={u.id} u={u} onDelete={() => setConfirmDelete(u)} />)}
+      </div>
+      {confirmDelete ? (
+        <Modal title={`Remove ${confirmDelete.displayName}?`} onClose={() => setConfirmDelete(null)}
+          footer={<><button className="btn btn-ghost" onClick={() => setConfirmDelete(null)}>Cancel</button><button className="btn btn-danger" onClick={() => { void deleteUserDoc(confirmDelete.id); setConfirmDelete(null); store.toast("Student removed."); }}>Remove</button></>}>
+          <p>This deletes their profile. Their test results stay on the leaderboard.</p>
+        </Modal>
+      ) : null}
+    </div>
+  );
+}
+
+function UserRowAdmin(props: { u: UserProfile; onDelete: () => void }) {
+  const u = props.u;
+  return (
+    <div className="user-row">
+      <Avatar name={u.displayName} photoUrl={u.photoUrl} size={38} />
+      <div style={{ flex: 1 }}>
+        <strong style={{ fontSize: 14 }}>{u.displayName}</strong>
+        <p className="sub">{u.email} · {u.role} · joined {new Date(u.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</p>
+      </div>
+      <Chip tone={u.status === "approved" ? "green" : u.status === "rejected" ? "red" : "yellow"}>{u.status}</Chip>
+      {u.status === "pending" ? (
+        <>
+          <button className="btn btn-sm" onClick={() => void setUserStatus(u.id, "approved")}>Approve</button>
+          <button className="btn btn-ghost btn-sm" onClick={() => void setUserStatus(u.id, "rejected")}>Reject</button>
+        </>
+      ) : null}
+      <button className="icon-btn" onClick={props.onDelete} aria-label="Remove student"><Trash2 size={15} /></button>
+    </div>
+  );
+}
+
+function AdminContent() {
+  const store = useStore();
+  const [seeding, setSeeding] = useState(false);
+  const [seedMsg, setSeedMsg] = useState("");
+  const [classForm, setClassForm] = useState<null | { id?: string; subjectId: string; name: string; teacher: string; addedLabel: string }>(null);
+  const [chapterForm, setChapterForm] = useState<null | { id?: string; classId: string; number: number; title: string }>(null);
+  const [saving, setSaving] = useState(false);
+  const [editRec, setEditRec] = useState<null | { id: string; title: string; duration: string; url: string }>(null);
+  const [editFile, setEditFile] = useState<null | { id: string; title: string; kind: "video" | "pdf"; url: string }>(null);
+  const [editTest, setEditTest] = useState<null | { id: string; questionCount: number }>(null);
+  const [expandedClass, setExpandedClass] = useState<string | null>(null);
+  const [expandedChapter, setExpandedChapter] = useState<string | null>(null);
+
+  async function doSeed() {
+    setSeeding(true);
+    setSeedMsg("");
+    try {
+      const r = await seedFirestore();
+      const total = r.subjects + r.classes + r.chapters + r.recordings + r.practiceFiles + r.tests + r.questions + r.guilds + r.queries;
+      setSeedMsg(total === 0 ? "Everything is already seeded — nothing was written." : `Seeded: ${r.subjects} subjects, ${r.classes} classes, ${r.chapters} chapters, ${r.recordings} recordings, ${r.practiceFiles} practice files, ${r.tests} tests, ${r.questions} questions, ${r.guilds} guilds, ${r.queries} questions.`);
+    } catch (e) {
+      setSeedMsg(e instanceof Error ? `Seeding failed: ${e.message}` : "Seeding failed.");
+    }
+    setSeeding(false);
+  }
+
+  async function saveClass() {
+    if (!classForm) return;
+    setSaving(true);
+    try {
+      if (classForm.id) await adminUpdate("classes", classForm.id, { subjectId: classForm.subjectId, name: classForm.name, teacher: classForm.teacher, addedLabel: classForm.addedLabel });
+      else await adminAdd("classes", { subjectId: classForm.subjectId, name: classForm.name, teacher: classForm.teacher, addedLabel: classForm.addedLabel });
+      store.toast("Class saved.");
+      setClassForm(null);
+    } catch { store.toast("Could not save."); }
+    setSaving(false);
+  }
+
+  async function saveChapter() {
+    if (!chapterForm) return;
+    setSaving(true);
+    try {
+      const cls = store.classes.find((c) => c.id === chapterForm.classId);
+      if (chapterForm.id) await adminUpdate("chapters", chapterForm.id, { number: chapterForm.number, title: chapterForm.title });
+      else {
+        const newChapterId = await adminAdd("chapters", { classId: chapterForm.classId, subjectId: cls?.subjectId ?? "", number: chapterForm.number, title: chapterForm.title });
+        await adminAdd("tests", { chapterId: newChapterId, classId: chapterForm.classId, subjectId: cls?.subjectId ?? "", number: 1, questionCount: 0, minutes: 0 });
+      }
+      store.toast("Chapter saved.");
+      setChapterForm(null);
+    } catch { store.toast("Could not save."); }
+    setSaving(false);
+  }
+
+  return (
+    <div>
+      <div className="admin-panel">
+        <h4><Database size={15} style={{ verticalAlign: "-2px" }} /> Seed initial data</h4>
+        <p className="hint">Writes the curriculum (6 classes, 116 chapters, recordings, practice files, tests, the 11 real Ch.1 questions, 7 guilds, 3 Query Board posts) — only into collections that are empty, so it never overwrites anything.</p>
+        <button className="btn" disabled={seeding} onClick={() => void doSeed()}>{seeding ? "Seeding…" : "Seed initial data"}</button>
+        {seedMsg ? <p className="sub" style={{ marginTop: 10 }}>{seedMsg}</p> : null}
+      </div>
+
+      <div className="admin-panel">
+        <h4><BookOpen size={15} style={{ verticalAlign: "-2px" }} /> Classes &amp; chapters</h4>
+        <p className="hint">+Class opens a blank “Add class” form. +Chapter opens a blank “Add chapter” form starting at the next free chapter number in that class — never the Edit form.</p>
+        <button className="btn btn-sm" onClick={() => setClassForm({ subjectId: "maths", name: "", teacher: "", addedLabel: "new" })}><Plus size={14} /> Class</button>
+        <div style={{ marginTop: 12 }}>
+          {store.classes.map((cls) => {
+            const chs = chaptersOfClass(store, cls.id);
+            const nextNo = chs.length ? Math.max(...chs.map((c) => c.number)) + 1 : 1;
+            const open = expandedClass === cls.id;
+            return (
+              <div key={cls.id} style={{ borderTop: "1px solid var(--border)", padding: "10px 0" }}>
+                <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                  <button className="link-btn" style={{ color: "var(--text)", fontSize: 14 }} onClick={() => setExpandedClass(open ? null : cls.id)}>
+                    {open ? "▾" : "▸"} {cls.name}
+                  </button>
+                  <span className="sub">{chs.length} chapters · {store.recordings.filter((r) => r.classId === cls.id).length} recordings</span>
+                  <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
+                    <button className="btn btn-ghost btn-sm" onClick={() => setChapterForm({ classId: cls.id, number: nextNo, title: "" })}><Plus size={13} /> Chapter</button>
+                    <button className="btn btn-ghost btn-sm" onClick={() => setClassForm({ id: cls.id, subjectId: cls.subjectId, name: cls.name, teacher: cls.teacher, addedLabel: cls.addedLabel })}><Pencil size={13} /> Edit</button>
+                    <button className="icon-btn" style={{ width: 30, height: 30 }} onClick={() => { if (window.confirm(`Delete class "${cls.name}"? Its chapters stay but lose their class.`)) void adminDelete("classes", cls.id); }} aria-label="Delete class"><Trash2 size={14} /></button>
+                  </span>
+                </div>
+                {open ? chs.map((ch) => {
+                  const recs = store.recordings.filter((r) => r.chapterId === ch.id);
+                  const files = store.files.filter((f) => f.chapterId === ch.id);
+                  const tests = store.tests.filter((t) => t.chapterId === ch.id);
+                  const chOpen = expandedChapter === ch.id;
+                  return (
+                    <div key={ch.id} style={{ marginLeft: 18, borderTop: "1px solid var(--border)", padding: "8px 0" }}>
+                      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                        <button className="link-btn" style={{ color: "var(--text)" }} onClick={() => setExpandedChapter(chOpen ? null : ch.id)}>
+                          {chOpen ? "▾" : "▸"} Ch. {ch.number} — {ch.title}
+                        </button>
+                        <span className="sub">{recs.length} rec · {files.length} files · {tests.length} tests</span>
+                        <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
+                          <button className="btn btn-ghost btn-sm" onClick={() => setChapterForm({ id: ch.id, classId: ch.classId, number: ch.number, title: ch.title })}><Pencil size={13} /> Rename</button>
+                        </span>
+                      </div>
+                      {chOpen ? (
+                        <div style={{ marginTop: 8 }}>
+                          <p className="hint">Recordings — paste a YouTube or Drive link per lecture.</p>
+                          {recs.map((r) => (
+                            <div key={r.id} className="user-row">
+                              <span style={{ flex: 1, fontSize: 13 }}>#{r.number} {r.title} · {r.duration} · {r.url ? "link set" : "not uploaded"}</span>
+                              <button className="btn btn-ghost btn-sm" onClick={() => setEditRec({ id: r.id, title: r.title, duration: r.duration, url: r.url ?? "" })}>Edit link</button>
+                              <button className="icon-btn" style={{ width: 30, height: 30 }} onClick={() => void adminDelete("recordings", r.id)} aria-label="Delete recording"><Trash2 size={14} /></button>
+                            </div>
+                          ))}
+                          <p className="hint" style={{ marginTop: 10 }}>Practice files</p>
+                          {files.map((f) => (
+                            <div key={f.id} className="user-row">
+                              <span style={{ flex: 1, fontSize: 13 }}>{f.kind === "video" ? "🎬" : "📄"} {f.title} · {f.url ? "link set" : "not uploaded"}</span>
+                              <button className="btn btn-ghost btn-sm" onClick={() => setEditFile({ id: f.id, title: f.title, kind: f.kind, url: f.url ?? "" })}>Edit link</button>
+                              <button className="icon-btn" style={{ width: 30, height: 30 }} onClick={() => void adminDelete("practiceFiles", f.id)} aria-label="Delete file"><Trash2 size={14} /></button>
+                            </div>
+                          ))}
+                          <p className="hint" style={{ marginTop: 10 }}>Tests</p>
+                          {tests.map((t) => (
+                            <div key={t.id} className="user-row">
+                              <span style={{ flex: 1, fontSize: 13 }}>Test {t.number} · {t.questionCount} questions</span>
+                              <button className="btn btn-ghost btn-sm" onClick={() => setEditTest({ id: t.id, questionCount: t.questionCount })}>Edit count</button>
+                            </div>
+                          ))}
+                          <p className="sub" style={{ marginTop: 8 }}>Questions are added from the test editor in a future step — for now the 11 real Ch.1 questions are seeded; other chapters show “questions coming soon”.</p>
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                }) : null}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {classForm ? (
+        <Modal title={classForm.id ? "Edit class" : "Add class"} onClose={() => setClassForm(null)}
+          footer={<><button className="btn btn-ghost" onClick={() => setClassForm(null)}>Cancel</button><button className="btn" disabled={saving || !classForm.name.trim()} onClick={() => void saveClass()}>{saving ? "Saving…" : classForm.id ? "Save" : "Add class"}</button></>}>
+          <div className="field"><label>Subject</label>
+            <select className="select" value={classForm.subjectId} onChange={(e) => setClassForm({ ...classForm, subjectId: e.target.value })}>
+              {store.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          </div>
+          <div className="field"><label>Class name</label><input className="input" placeholder="e.g. Maths by Sir Hashim (Recordings 25-26)" value={classForm.name} onChange={(e) => setClassForm({ ...classForm, name: e.target.value })} /></div>
+          <div className="field"><label>Teacher</label><input className="input" placeholder="Sir Hashim" value={classForm.teacher} onChange={(e) => setClassForm({ ...classForm, teacher: e.target.value })} /></div>
+          <div className="field"><label>Added label</label><input className="input" placeholder="new 27 Oct" value={classForm.addedLabel} onChange={(e) => setClassForm({ ...classForm, addedLabel: e.target.value })} /></div>
+        </Modal>
+      ) : null}
+
+      {chapterForm ? (
+        <Modal title={chapterForm.id ? "Rename chapter" : "Add chapter"} onClose={() => setChapterForm(null)}
+          footer={<><button className="btn btn-ghost" onClick={() => setChapterForm(null)}>Cancel</button><button className="btn" disabled={saving || !chapterForm.title.trim()} onClick={() => void saveChapter()}>{saving ? "Saving…" : chapterForm.id ? "Save" : "Add chapter"}</button></>}>
+          <div className="field"><label>Chapter number</label><input className="input" type="number" value={chapterForm.number} onChange={(e) => setChapterForm({ ...chapterForm, number: Number(e.target.value) })} /></div>
+          <div className="field"><label>Chapter title</label><input className="input" placeholder="e.g. Vectors" value={chapterForm.title} onChange={(e) => setChapterForm({ ...chapterForm, title: e.target.value })} /></div>
+          {!chapterForm.id ? <p className="hint">A blank Test 1 is created for the new chapter — add its questions next.</p> : null}
+        </Modal>
+      ) : null}
+
+      {editRec ? (
+        <Modal title="Lecture link" onClose={() => setEditRec(null)}
+          footer={<><button className="btn btn-ghost" onClick={() => setEditRec(null)}>Cancel</button><button className="btn" onClick={async () => { await adminUpdate("recordings", editRec.id, { url: editRec.url.trim() || null, duration: editRec.duration }); setEditRec(null); store.toast("Lecture link saved."); }}>Save</button></>}>
+          <div className="field"><label>{editRec.title}</label><input className="input" placeholder="YouTube or Drive link" value={editRec.url} onChange={(e) => setEditRec({ ...editRec, url: e.target.value })} /></div>
+          <div className="field"><label>Duration</label><input className="input" value={editRec.duration} onChange={(e) => setEditRec({ ...editRec, duration: e.target.value })} /></div>
+        </Modal>
+      ) : null}
+
+      {editFile ? (
+        <Modal title="Practice file link" onClose={() => setEditFile(null)}
+          footer={<><button className="btn btn-ghost" onClick={() => setEditFile(null)}>Cancel</button><button className="btn" onClick={async () => { await adminUpdate("practiceFiles", editFile.id, { url: editFile.url.trim() || null, title: editFile.title }); setEditFile(null); store.toast("File link saved."); }}>Save</button></>}>
+          <div className="field"><label>Title</label><input className="input" value={editFile.title} onChange={(e) => setEditFile({ ...editFile, title: e.target.value })} /></div>
+          <div className="field"><label>Link (YouTube/Drive/PDF URL)</label><input className="input" placeholder="https://…" value={editFile.url} onChange={(e) => setEditFile({ ...editFile, url: e.target.value })} /></div>
+        </Modal>
+      ) : null}
+
+      {editTest ? (
+        <Modal title="Test question count" onClose={() => setEditTest(null)}
+          footer={<><button className="btn btn-ghost" onClick={() => setEditTest(null)}>Cancel</button><button className="btn" onClick={async () => { await adminUpdate("tests", editTest.id, { questionCount: editTest.questionCount, minutes: editTest.questionCount }); setEditTest(null); store.toast("Test updated."); }}>Save</button></>}>
+          <div className="field"><label>Questions in this test</label><input className="input" type="number" min={0} value={editTest.questionCount} onChange={(e) => setEditTest({ ...editTest, questionCount: Number(e.target.value) })} /></div>
+        </Modal>
+      ) : null}
+    </div>
+  );
+}
+
+function AdminWall() {
+  const store = useStore();
+  const [sign, setSign] = useState(store.wall.sign);
+  const [intro, setIntro] = useState(store.wall.intro);
+  const [notes, setNotes] = useState(store.wall.notes.join("\n"));
+  const [headline, setHeadline] = useState(store.wall.newspaperHeadline);
+  const [body, setBody] = useState(store.wall.newspaperBody);
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [savedTick, setSavedTick] = useState(false);
+  useEffect(() => {
+    setSign(store.wall.sign); setIntro(store.wall.intro);
+    setNotes(store.wall.notes.join("\n"));
+    setHeadline(store.wall.newspaperHeadline); setBody(store.wall.newspaperBody);
+  }, [store.wall.sign, store.wall.intro, store.wall.notes, store.wall.newspaperHeadline, store.wall.newspaperBody]);
+
+  function mark() { setDirty(true); setSavedTick(false); }
+  return (
+    <div>
+      <div className="admin-panel">
+        <h4><Ghost size={15} style={{ verticalAlign: "-2px" }} /> Wall of Shame content</h4>
+        <p className="hint">Posters are automatic — any approved student offline 3+ days appears with their photo and name. Edit the sign, intro, pinned notes and newspaper here.</p>
+        <div className="field"><label>“NO SKIPPING CLASS” sign</label><input className="input" value={sign} onChange={(e) => { setSign(e.target.value); mark(); }} /></div>
+        <div className="field"><label>Intro line</label><input className="input" value={intro} onChange={(e) => { setIntro(e.target.value); mark(); }} /></div>
+        <div className="field"><label>Pinned chalk notes (one per line)</label><textarea className="textarea" value={notes} onChange={(e) => { setNotes(e.target.value); mark(); }} /></div>
+        <div className="field"><label>Newspaper headline</label><input className="input" value={headline} onChange={(e) => { setHeadline(e.target.value); mark(); }} /></div>
+        <div className="field"><label>Newspaper body</label><textarea className="textarea" value={body} onChange={(e) => { setBody(e.target.value); mark(); }} /></div>
+        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+          <button className="btn" disabled={!dirty || saving} onClick={async () => {
+            setSaving(true);
+            await saveWallSettings({ sign, intro, notes: notes.split("\n").map((n) => n.trim()).filter(Boolean), newspaperHeadline: headline, newspaperBody: body });
+            setSaving(false); setDirty(false); setSavedTick(true); store.toast("Wall content saved.");
+          }}>{saving ? "Saving…" : "Save wall content"}</button>
+          {dirty ? <span className="chip chip-yellow">Unsaved changes</span> : savedTick ? <span className="chip chip-green"><Check size={13} /> Saved</span> : <span className="chip chip-grey">Saved</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AdminNotices() {
+  const store = useStore();
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [saving, setSaving] = useState(false);
+  return (
+    <div>
+      <div className="admin-panel">
+        <h4><Megaphone size={15} style={{ verticalAlign: "-2px" }} /> New notice</h4>
+        <div className="field"><label>Title</label><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Test on Sunday — timings" /></div>
+        <div className="field"><label>Body</label><textarea className="textarea" value={body} onChange={(e) => setBody(e.target.value)} placeholder="What should students know?" /></div>
+        <button className="btn" disabled={saving || !title.trim()} onClick={async () => {
+          setSaving(true);
+          await saveNotice({ title: title.trim(), body: body.trim(), authorName: store.profile.displayName });
+          setSaving(false); setTitle(""); setBody(""); store.toast("Notice posted.");
+        }}>{saving ? "Posting…" : "Post notice"}</button>
+      </div>
+      <div className="card">
+        {store.notices.length === 0 ? <EmptyState icon={<Megaphone size={26} />} title="No notices yet" sub="Post the first one above." /> : [...store.notices].sort((a, b) => b.createdAt - a.createdAt).map((n) => (
+          <div key={n.id} className="user-row">
+            <div style={{ flex: 1 }}><strong style={{ fontSize: 14 }}>{n.title}</strong><p className="sub">{n.body}</p></div>
+            <button className="icon-btn" onClick={() => void deleteNotice(n.id)} aria-label="Delete notice"><Trash2 size={15} /></button>
+          </div>
+        ))}
+      </div>
+      <div className="admin-panel" style={{ marginTop: 16 }}>
+        <h4><ClipboardList size={15} style={{ verticalAlign: "-2px" }} /> Query Board moderation</h4>
+        <p className="hint">Delete any question from the Query Board page (admin can delete any question; students can only delete their own).</p>
+        <p className="sub">{store.queries.length} questions · {store.queries.filter((q) => q.status === "open").length} open</p>
+      </div>
+    </div>
+  );
+}

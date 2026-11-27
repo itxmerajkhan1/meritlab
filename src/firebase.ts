@@ -1,0 +1,736 @@
+// Firebase layer — Firestore (SOLE data layer) + Firebase Auth
+// (email/password only; no Google sign-in anywhere in this app).
+// Config comes from VITE_FIREBASE_* env vars (Vercel env vars in
+// production). No Firebase project exists yet — the app works as soon
+// as real values are set. No Storage (Spark plan): images/files are
+// LINK-based only (YouTube/Drive links the admin pastes).
+
+import { initializeApp } from "firebase/app";
+import {
+  getFirestore,
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  addDoc,
+  query,
+  where,
+  limit,
+  onSnapshot,
+  type DocumentData,
+} from "firebase/firestore";
+import {
+  getAuth,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
+  signOut,
+  updateProfile,
+  type User as FirebaseUser,
+} from "firebase/auth";
+import { useEffect, useState } from "react";
+import {
+  SUBJECTS,
+  CLASSES,
+  chaptersForClass,
+  distribute,
+  RECORDING_FIXED,
+  PRACTICE_FIXED,
+  PRACTICE_TOTAL,
+  recordingTitle,
+  recordingDuration,
+  practiceFilesFor,
+  AFTAB_QUESTION_COUNTS,
+  REAL_CH1_QUESTIONS,
+  GUILD_SEEDS,
+  QUERY_SEEDS,
+  DEFAULT_WALL,
+} from "./data";
+
+export const ADMIN_EMAIL = "itxmerajkhan3109@gmail.com";
+
+const app = initializeApp({
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY as string,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN as string,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID as string,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET as string,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID as string,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID as string,
+});
+export const db = getFirestore(app);
+export const auth = getAuth(app);
+
+/* ------------------------------------------------------------------ */
+/* Types                                                               */
+/* ------------------------------------------------------------------ */
+
+export type PageId =
+  | "home" | "courses" | "practice" | "leaderboard" | "duels" | "tug"
+  | "guilds" | "online" | "wall" | "query" | "notices" | "profile" | "admin";
+
+export type Role = "admin" | "student";
+
+export type UserProfile = {
+  id: string;
+  displayName: string;
+  email: string;
+  photoUrl: string;
+  role: Role;
+  status: "pending" | "approved" | "rejected";
+  lastSeen: number;
+  createdAt: number;
+  streak: number;
+  lastActiveDay: string; // YYYY-MM-DD (Asia/Karachi)
+  showSplash: boolean;
+  theme: "light" | "dark" | "auto";
+};
+
+export type Subject = { id: string; name: string; color: string; icon: string };
+export type ClassRow = { id: string; subjectId: string; name: string; teacher: string; addedLabel: string };
+export type ChapterRow = { id: string; classId: string; subjectId: string; number: number; title: string };
+export type RecordingRow = { id: string; classId: string; chapterId: string; number: number; title: string; duration: string; url: string | null; teacher: string; addedLabel: string };
+export type PracticeFileRow = { id: string; chapterId: string; title: string; kind: "video" | "pdf"; url: string | null };
+export type TestRow = { id: string; chapterId: string; classId: string; subjectId: string; number: number; questionCount: number; minutes: number };
+export type QuestionRow = { id: string; testId: string; number: number; text: string; options: string[]; answer: number };
+export type TestResult = {
+  id: string; userId: string; userName: string; testId: string; chapterId: string;
+  chapterTitle: string; practice: boolean; score: number; total: number;
+  correct: number; answered: number; timeUsedSec: number;
+  answers: number[]; flagged: number[]; perQuestionSec: number[];
+  pointsEarned: number; createdAt: number;
+};
+export type QueryPost = {
+  id: string; authorId: string; authorName: string; subject: string;
+  chapterId: string; chapterTitle: string; title: string; details: string;
+  meToo: string[]; status: "open" | "answered";
+  replies: { authorName: string; text: string; createdAt: number }[];
+  createdAt: number;
+};
+export type NoticeRow = { id: string; title: string; body: string; createdAt: number; authorName: string };
+export type GuildRow = {
+  id: string; name: string; color: string; emblem: string;
+  founderId: string; founderName: string; members: string[]; wins: number; createdAt: number;
+};
+export type DuelRow = {
+  id: string; challengerId: string; challengerName: string; opponentId: string;
+  opponentName: string; testId: string; chapterTitle: string;
+  challengerScore: number; challengerTotal: number; challengerTimeSec: number;
+  opponentScore: number | null; opponentTotal: number; opponentTimeSec: number | null;
+  status: "pending" | "done"; winnerId: string | null;
+  expiresAt: number; createdAt: number;
+};
+export type TugMatch = {
+  id: string; playerAId: string; playerAName: string; playerBId: string; playerBName: string;
+  chapterTitle: string; status: "waiting" | "playing" | "finished";
+  rope: number; round: number; roundsA: number; roundsB: number;
+  questionIdx: number; winnerId: string | null; createdAt: number; updatedAt: number;
+};
+export type WallSettings = {
+  sign: string; intro: string; notes: string[];
+  newspaperHeadline: string; newspaperBody: string;
+  tomatoes: Record<string, number>;
+};
+
+export function isAdminUser(u: FirebaseUser | null): boolean {
+  return !!u && u.email === ADMIN_EMAIL;
+}
+
+/* ------------------------------------------------------------------ */
+/* Helpers                                                             */
+/* ------------------------------------------------------------------ */
+
+export function str(v: unknown, fallback = ""): string {
+  return typeof v === "string" ? v : fallback;
+}
+export function num(v: unknown, fallback = 0): number {
+  return typeof v === "number" && Number.isFinite(v) ? v : fallback;
+}
+export function arrStr(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+}
+export function karachiDay(d = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+}
+export function timeAgo(ms: number): string {
+  const diff = Date.now() - ms;
+  if (diff < 60_000) return "Just now";
+  const mins = Math.floor(diff / 60_000);
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days === 1) return "Yesterday";
+  return `${days} days ago`;
+}
+export function lastSeenText(p: UserProfile): string {
+  if (Date.now() - p.lastSeen < 5 * 60_000) return "Online now";
+  const d = new Date(p.lastSeen);
+  const today = karachiDay();
+  const y = new Date(Date.now() - 86_400_000);
+  const dayStr = karachiDay(d);
+  const time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Karachi" });
+  if (dayStr === today) return `Last online Today, ${time}`;
+  if (dayStr === karachiDay(y)) return `Last online Yesterday, ${time}`;
+  return `Last online ${d.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Karachi" })}, ${time}`;
+}
+export function isOnline(p: UserProfile): boolean {
+  return Date.now() - p.lastSeen < 5 * 60_000;
+}
+export function greeting(name: string): string {
+  const h = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Karachi", hour: "2-digit", hour12: false }).format(new Date()));
+  if (h >= 0 && h < 5) return `Burning the midnight oil, ${name}`;
+  if (h < 12) return `Good morning, ${name}`;
+  if (h < 17) return `Good afternoon, ${name}`;
+  return `Good evening, ${name}`;
+}
+export function firstName(name: string): string {
+  return name.trim().split(/\s+/)[0] || "Student";
+}
+export function initials(name: string): string {
+  return name.trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase() || "?";
+}
+export function avatarColor(name: string): string {
+  const colors = ["#7c3aed", "#2563eb", "#059669", "#d97706", "#db2777", "#0891b2", "#65a30d"];
+  let h = 0;
+  for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 997;
+  return colors[h % colors.length];
+}
+export function youtubeEmbed(url: string): string | null {
+  const m = url.match(/(?:youtube\.com\/watch\?[^#]*v=|youtu\.be\/|youtube\.com\/embed\/)([\w-]{6,})/);
+  return m ? `https://www.youtube.com/embed/${m[1]}` : null;
+}
+export function drivePreview(url: string): string | null {
+  const m = url.match(/drive\.google\.com\/file\/d\/([^/?#]+)/) || url.match(/drive\.google\.com\/open\?[^#]*\bid=([^&#]+)/);
+  return m ? `https://drive.google.com/file/d/${m[1]}/preview` : null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Auth                                                                */
+/* ------------------------------------------------------------------ */
+
+export type AuthState = { status: "loading" | "out" | "in"; user: FirebaseUser | null };
+
+export function useAuth(): AuthState {
+  const [state, setState] = useState<AuthState>({ status: "loading", user: null });
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (u) => setState({ status: u ? "in" : "out", user: u }));
+    return unsub;
+  }, []);
+  return state;
+}
+
+function authErrorMessage(e: unknown): string {
+  const code = e && typeof e === "object" && "code" in e ? String((e as { code: unknown }).code) : "";
+  switch (code) {
+    case "auth/invalid-credential":
+    case "auth/wrong-password":
+    case "auth/user-not-found":
+      return "Email or password is incorrect — please check and try again.";
+    case "auth/email-already-in-use":
+      return "An account with this email already exists — use Sign in instead.";
+    case "auth/weak-password":
+      return "That password is too weak — use at least 6 characters.";
+    case "auth/invalid-email":
+      return "That email address doesn't look valid.";
+    case "auth/too-many-requests":
+      return "Too many attempts — please wait a few minutes and try again.";
+    case "auth/network-request-failed":
+      return "Network problem — check your connection and try again.";
+    case "auth/operation-not-allowed":
+      return "Email/Password sign-in is not enabled for this Firebase project.";
+    default:
+      return e instanceof Error ? e.message : "Something went wrong — please try again.";
+  }
+}
+
+export async function fbSignIn(email: string, password: string): Promise<void> {
+  try {
+    await signInWithEmailAndPassword(auth, email.trim(), password);
+  } catch (e) {
+    throw new Error(authErrorMessage(e));
+  }
+}
+
+export async function fbSignUp(displayName: string, email: string, password: string): Promise<void> {
+  const cleanEmail = email.trim();
+  const isAdmin = cleanEmail.toLowerCase() === ADMIN_EMAIL;
+  try {
+    const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
+    await updateProfile(cred.user, { displayName: displayName.trim() });
+    await setDoc(doc(db, "users", cred.user.uid), {
+      displayName: displayName.trim(),
+      email: cleanEmail,
+      photoUrl: "",
+      role: isAdmin ? "admin" : "student",
+      status: isAdmin ? "approved" : "pending",
+      lastSeen: Date.now(),
+      createdAt: Date.now(),
+      streak: 1,
+      lastActiveDay: karachiDay(),
+      showSplash: true,
+      theme: "dark",
+    });
+  } catch (e) {
+    throw new Error(authErrorMessage(e));
+  }
+}
+
+export async function fbResetPassword(email: string): Promise<void> {
+  try {
+    await sendPasswordResetEmail(auth, email.trim());
+  } catch (e) {
+    throw new Error(authErrorMessage(e));
+  }
+}
+
+export async function fbSignOut(): Promise<void> {
+  await signOut(auth);
+}
+
+/* ------------------------------------------------------------------ */
+/* Live hooks (onSnapshot)                                             */
+/* ------------------------------------------------------------------ */
+
+function useCollection<T>(path: string, map: (id: string, d: DocumentData) => T): T[] {
+  const [rows, setRows] = useState<T[]>([]);
+  useEffect(() => {
+    const unsub = onSnapshot(collection(db, path), (snap) => {
+      setRows(snap.docs.map((d) => map(d.id, d.data())));
+    }, () => undefined);
+    return unsub;
+  }, [path]); // eslint-disable-line react-hooks/exhaustive-deps
+  return rows;
+}
+
+export function useProfile(uid: string | null): UserProfile | null {
+  const [p, setP] = useState<UserProfile | null>(null);
+  useEffect(() => {
+    setP(null);
+    if (!uid) return;
+    const unsub = onSnapshot(doc(db, "users", uid), (snap) => {
+      if (!snap.exists()) { setP(null); return; }
+      const d = snap.data();
+      setP({
+        id: snap.id,
+        displayName: str(d.displayName, "Student"),
+        email: str(d.email),
+        photoUrl: str(d.photoUrl),
+        role: d.role === "admin" ? "admin" : "student",
+        status: d.status === "approved" ? "approved" : d.status === "rejected" ? "rejected" : "pending",
+        lastSeen: num(d.lastSeen, 0),
+        createdAt: num(d.createdAt, Date.now()),
+        streak: num(d.streak, 1),
+        lastActiveDay: str(d.lastActiveDay),
+        showSplash: d.showSplash !== false,
+        theme: d.theme === "light" || d.theme === "auto" ? d.theme : "dark",
+      });
+    }, () => undefined);
+    return unsub;
+  }, [uid]);
+  return p;
+}
+
+export function useUsers(): UserProfile[] {
+  return useCollection("users", (id, d) => ({
+    id, displayName: str(d.displayName, "Student"), email: str(d.email),
+    photoUrl: str(d.photoUrl), role: d.role === "admin" ? "admin" : "student",
+    status: d.status === "approved" ? "approved" : d.status === "rejected" ? "rejected" : "pending",
+    lastSeen: num(d.lastSeen, 0), createdAt: num(d.createdAt, Date.now()),
+    streak: num(d.streak, 1), lastActiveDay: str(d.lastActiveDay),
+    showSplash: d.showSplash !== false,
+    theme: d.theme === "light" || d.theme === "auto" ? d.theme : "dark",
+  } as UserProfile));
+}
+export function useSubjects(): Subject[] {
+  return useCollection("subjects", (id, d) => ({ id, name: str(d.name), color: str(d.color, "blue"), icon: str(d.icon, "book") }));
+}
+export function useClasses(): ClassRow[] {
+  return useCollection("classes", (id, d) => ({ id, subjectId: str(d.subjectId), name: str(d.name), teacher: str(d.teacher), addedLabel: str(d.addedLabel) }));
+}
+export function useChapters(): ChapterRow[] {
+  return useCollection("chapters", (id, d) => ({ id, classId: str(d.classId), subjectId: str(d.subjectId), number: num(d.number), title: str(d.title) }));
+}
+export function useRecordings(): RecordingRow[] {
+  return useCollection("recordings", (id, d) => ({
+    id, classId: str(d.classId), chapterId: str(d.chapterId), number: num(d.number),
+    title: str(d.title), duration: str(d.duration), url: d.url ? String(d.url) : null,
+    teacher: str(d.teacher), addedLabel: str(d.addedLabel),
+  }));
+}
+export function usePracticeFiles(): PracticeFileRow[] {
+  return useCollection("practiceFiles", (id, d) => ({
+    id, chapterId: str(d.chapterId), title: str(d.title),
+    kind: d.kind === "pdf" ? "pdf" : "video", url: d.url ? String(d.url) : null,
+  }));
+}
+export function useTests(): TestRow[] {
+  return useCollection("tests", (id, d) => ({
+    id, chapterId: str(d.chapterId), classId: str(d.classId), subjectId: str(d.subjectId),
+    number: num(d.number), questionCount: num(d.questionCount), minutes: num(d.minutes, 0),
+  }));
+}
+export function useQuestions(): QuestionRow[] {
+  return useCollection("questions", (id, d) => ({
+    id, testId: str(d.testId), number: num(d.number), text: str(d.text),
+    options: arrStr(d.options), answer: num(d.answer),
+  }));
+}
+export function useResults(): TestResult[] {
+  return useCollection("testResults", (id, d) => ({
+    id, userId: str(d.userId), userName: str(d.userName), testId: str(d.testId),
+    chapterId: str(d.chapterId), chapterTitle: str(d.chapterTitle),
+    practice: d.practice === true, score: num(d.score), total: num(d.total),
+    correct: num(d.correct), answered: num(d.answered), timeUsedSec: num(d.timeUsedSec),
+    answers: Array.isArray(d.answers) ? (d.answers as number[]) : [],
+    flagged: Array.isArray(d.flagged) ? (d.flagged as number[]) : [],
+    perQuestionSec: Array.isArray(d.perQuestionSec) ? (d.perQuestionSec as number[]) : [],
+    pointsEarned: num(d.pointsEarned), createdAt: num(d.createdAt, 0),
+  }));
+}
+export function useQueries(): QueryPost[] {
+  return useCollection("queries", (id, d) => ({
+    id, authorId: str(d.authorId), authorName: str(d.authorName), subject: str(d.subject),
+    chapterId: str(d.chapterId), chapterTitle: str(d.chapterTitle), title: str(d.title),
+    details: str(d.details), meToo: arrStr(d.meToo),
+    status: d.status === "answered" ? "answered" : "open",
+    replies: Array.isArray(d.replies) ? (d.replies as QueryPost["replies"]) : [],
+    createdAt: num(d.createdAt, 0),
+  }));
+}
+export function useNotices(): NoticeRow[] {
+  return useCollection("notices", (id, d) => ({
+    id, title: str(d.title), body: str(d.body), createdAt: num(d.createdAt, 0), authorName: str(d.authorName),
+  }));
+}
+export function useGuilds(): GuildRow[] {
+  return useCollection("guilds", (id, d) => ({
+    id, name: str(d.name), color: str(d.color, "#1a1a1a"), emblem: str(d.emblem, "castle"),
+    founderId: str(d.founderId), founderName: str(d.founderName),
+    members: arrStr(d.members), wins: num(d.wins), createdAt: num(d.createdAt, 0),
+  }));
+}
+export function useDuels(): DuelRow[] {
+  return useCollection("duels", (id, d) => ({
+    id, challengerId: str(d.challengerId), challengerName: str(d.challengerName),
+    opponentId: str(d.opponentId), opponentName: str(d.opponentName),
+    testId: str(d.testId), chapterTitle: str(d.chapterTitle),
+    challengerScore: num(d.challengerScore), challengerTotal: num(d.challengerTotal),
+    challengerTimeSec: num(d.challengerTimeSec),
+    opponentScore: d.opponentScore == null ? null : num(d.opponentScore),
+    opponentTotal: num(d.opponentTotal), opponentTimeSec: d.opponentTimeSec == null ? null : num(d.opponentTimeSec),
+    status: d.status === "done" ? "done" : "pending",
+    winnerId: d.winnerId ? String(d.winnerId) : null,
+    expiresAt: num(d.expiresAt), createdAt: num(d.createdAt, 0),
+  }));
+}
+export function useTugMatches(): TugMatch[] {
+  return useCollection("tugMatches", (id, d) => ({
+    id, playerAId: str(d.playerAId), playerAName: str(d.playerAName),
+    playerBId: str(d.playerBId), playerBName: str(d.playerBName),
+    chapterTitle: str(d.chapterTitle), status: d.status === "playing" ? "playing" : d.status === "finished" ? "finished" : "waiting",
+    rope: num(d.rope), round: num(d.round, 1), roundsA: num(d.roundsA), roundsB: num(d.roundsB),
+    questionIdx: num(d.questionIdx), winnerId: d.winnerId ? String(d.winnerId) : null,
+    createdAt: num(d.createdAt, 0), updatedAt: num(d.updatedAt, 0),
+  }));
+}
+export function useWallSettings(): WallSettings {
+  const [w, setW] = useState<WallSettings>({ ...DEFAULT_WALL, tomatoes: {} });
+  useEffect(() => {
+    const unsub = onSnapshot(doc(db, "settings", "wall"), (snap) => {
+      if (!snap.exists()) return;
+      const d = snap.data();
+      setW({
+        sign: str(d.sign, DEFAULT_WALL.sign),
+        intro: str(d.intro, DEFAULT_WALL.intro),
+        notes: Array.isArray(d.notes) && d.notes.length ? (d.notes as string[]) : DEFAULT_WALL.notes,
+        newspaperHeadline: str(d.newspaperHeadline, DEFAULT_WALL.newspaperHeadline),
+        newspaperBody: str(d.newspaperBody, DEFAULT_WALL.newspaperBody),
+        tomatoes: (d.tomatoes && typeof d.tomatoes === "object" ? d.tomatoes : {}) as Record<string, number>,
+      });
+    }, () => undefined);
+    return unsub;
+  }, []);
+  return w;
+}
+
+/* ------------------------------------------------------------------ */
+/* Presence + streak                                                   */
+/* ------------------------------------------------------------------ */
+
+export async function touchPresence(uid: string, profile: UserProfile | null): Promise<void> {
+  const patch: Record<string, unknown> = { lastSeen: Date.now() };
+  if (profile) {
+    const today = karachiDay();
+    if (profile.lastActiveDay !== today) {
+      const yesterday = karachiDay(new Date(Date.now() - 86_400_000));
+      patch.streak = profile.lastActiveDay === yesterday ? profile.streak + 1 : 1;
+      patch.lastActiveDay = today;
+    }
+  }
+  await updateDoc(doc(db, "users", uid), patch);
+}
+
+export async function updateProfileDoc(uid: string, patch: Partial<UserProfile>): Promise<void> {
+  await updateDoc(doc(db, "users", uid), patch as Record<string, unknown>);
+}
+
+/* ------------------------------------------------------------------ */
+/* Scoring — computed from REAL results only                           */
+/* ------------------------------------------------------------------ */
+
+export type Scoreboard = { points: number; testsDone: number; chaptersRanked: number; wins: number };
+
+export function scoreboardFor(uid: string, results: TestResult[], duels: DuelRow[], tug: TugMatch[]): Scoreboard {
+  let points = 0;
+  let testsDone = 0;
+  const chapters = new Set<string>();
+  let wins = 0;
+  for (const r of results) {
+    if (r.userId !== uid) continue;
+    testsDone += 1;
+    if (!r.practice) {
+      points += r.pointsEarned;
+      chapters.add(r.chapterId);
+    }
+  }
+  for (const d of duels) {
+    if (d.status !== "done" || !d.winnerId) continue;
+    if (d.winnerId === uid) { points += 50; wins += 1; }
+    else if (d.challengerId === uid || d.opponentId === uid) points -= 20;
+  }
+  for (const m of tug) {
+    if (m.status !== "finished" || !m.winnerId) continue;
+    if (m.winnerId === uid) { points += 50; wins += 1; }
+    else if (m.playerAId === uid || m.playerBId === uid) points -= 10;
+  }
+  return { points: Math.max(0, points), testsDone, chaptersRanked: chapters.size, wins };
+}
+
+export function rankName(bestPct: number | null): string {
+  if (bestPct == null) return "Not started";
+  if (bestPct >= 90) return "Master";
+  if (bestPct >= 75) return "Expert";
+  if (bestPct >= 60) return "Proficient";
+  if (bestPct >= 40) return "Apprentice";
+  return "Rookie";
+}
+
+/* ------------------------------------------------------------------ */
+/* Writers                                                             */
+/* ------------------------------------------------------------------ */
+
+export async function saveResult(r: Omit<TestResult, "id">): Promise<string> {
+  const ref = await addDoc(collection(db, "testResults"), { ...r, createdAt: r.createdAt || Date.now() });
+  return ref.id;
+}
+
+export async function postQuery(q: Omit<QueryPost, "id" | "meToo" | "replies" | "status" | "createdAt">): Promise<void> {
+  await addDoc(collection(db, "queries"), { ...q, meToo: [], status: "open", replies: [], createdAt: Date.now() });
+}
+export async function updateQuery(id: string, patch: Partial<QueryPost>): Promise<void> {
+  await updateDoc(doc(db, "queries", id), patch as Record<string, unknown>);
+}
+export async function deleteQuery(id: string): Promise<void> {
+  await deleteDoc(doc(db, "queries", id));
+}
+
+export async function saveNotice(n: { title: string; body: string; authorName: string }): Promise<void> {
+  await addDoc(collection(db, "notices"), { ...n, createdAt: Date.now() });
+}
+export async function deleteNotice(id: string): Promise<void> {
+  await deleteDoc(doc(db, "notices", id));
+}
+
+export async function createGuild(g: { name: string; color: string; emblem: string; founderId: string; founderName: string }): Promise<void> {
+  await addDoc(collection(db, "guilds"), { ...g, members: [g.founderId], wins: 0, createdAt: Date.now() });
+}
+export async function updateGuild(id: string, patch: Partial<GuildRow>): Promise<void> {
+  await updateDoc(doc(db, "guilds", id), patch as Record<string, unknown>);
+}
+export async function deleteGuild(id: string): Promise<void> {
+  await deleteDoc(doc(db, "guilds", id));
+}
+
+export async function createDuel(d: Omit<DuelRow, "id" | "opponentScore" | "opponentTimeSec" | "status" | "winnerId" | "createdAt">): Promise<string> {
+  const ref = await addDoc(collection(db, "duels"), { ...d, opponentScore: null, opponentTimeSec: null, status: "pending", winnerId: null, createdAt: Date.now() });
+  return ref.id;
+}
+export async function updateDuel(id: string, patch: Partial<DuelRow>): Promise<void> {
+  await updateDoc(doc(db, "duels", id), patch as Record<string, unknown>);
+}
+
+export async function createTugMatch(m: Omit<TugMatch, "id" | "status" | "rope" | "round" | "roundsA" | "roundsB" | "questionIdx" | "winnerId" | "createdAt" | "updatedAt">): Promise<string> {
+  const ref = await addDoc(collection(db, "tugMatches"), { ...m, status: "waiting", rope: 0, round: 1, roundsA: 0, roundsB: 0, questionIdx: 0, winnerId: null, createdAt: Date.now(), updatedAt: Date.now() });
+  return ref.id;
+}
+export async function updateTugMatch(id: string, patch: Partial<TugMatch>): Promise<void> {
+  await updateDoc(doc(db, "tugMatches", id), { ...patch, updatedAt: Date.now() } as Record<string, unknown>);
+}
+
+export async function saveWallSettings(w: Omit<WallSettings, "tomatoes">): Promise<void> {
+  await setDoc(doc(db, "settings", "wall"), { ...w, updatedAtMs: Date.now() }, { merge: true });
+}
+export async function throwTomato(uid: string, current: number): Promise<void> {
+  await setDoc(doc(db, "settings", "wall"), { tomatoes: { [uid]: current + 1 } }, { merge: true });
+}
+
+export async function setUserStatus(uid: string, status: UserProfile["status"]): Promise<void> {
+  await updateDoc(doc(db, "users", uid), { status });
+}
+export async function deleteUserDoc(uid: string): Promise<void> {
+  await deleteDoc(doc(db, "users", uid));
+}
+
+// Generic admin CRUD for content collections.
+export async function adminAdd(path: string, data: Record<string, unknown>): Promise<string> {
+  const ref = await addDoc(collection(db, path), data);
+  return ref.id;
+}
+export async function adminUpdate(path: string, id: string, data: Record<string, unknown>): Promise<void> {
+  await updateDoc(doc(db, path, id), data);
+}
+export async function adminDelete(path: string, id: string): Promise<void> {
+  await deleteDoc(doc(db, path, id));
+}
+
+/* ------------------------------------------------------------------ */
+/* Seeding — Admin → Content → "Seed initial data". Writes ONLY when   */
+/* the collections are empty, so it never overwrites real data.        */
+/* ------------------------------------------------------------------ */
+
+export type SeedReport = { subjects: number; classes: number; chapters: number; recordings: number; practiceFiles: number; tests: number; questions: number; guilds: number; queries: number };
+
+export async function seedFirestore(): Promise<SeedReport> {
+  const report: SeedReport = { subjects: 0, classes: 0, chapters: 0, recordings: 0, practiceFiles: 0, tests: 0, questions: 0, guilds: 0, queries: 0 };
+  const empty = async (path: string) => (await getDocs(query(collection(db, path), limit(1)))).empty;
+
+  if (await empty("subjects")) {
+    for (const s of SUBJECTS) {
+      await setDoc(doc(db, "subjects", s.id), { name: s.name, color: s.color, icon: s.icon });
+      report.subjects += 1;
+    }
+  }
+  if (await empty("classes")) {
+    for (const c of CLASSES) {
+      await setDoc(doc(db, "classes", c.id), { subjectId: c.subjectId, name: c.name, teacher: c.teacher, addedLabel: c.addedLabel });
+      report.classes += 1;
+    }
+  }
+
+  const chaptersEmpty = await empty("chapters");
+  const recordingsEmpty = await empty("recordings");
+  const filesEmpty = await empty("practiceFiles");
+  const testsEmpty = await empty("tests");
+
+  // Practice-file distribution: fixed counts first, then the rest of
+  // the 93 total spread one per chapter, round-robin.
+  const practiceCounts = new Map<string, number>();
+  // Global practice distribution: fixed chapters keep their counts;
+  // remaining 93 − fixedSum files go 1 each to the earliest chapters
+  // without a fixed count.
+  const fixedPracticeTotal = Object.values(PRACTICE_FIXED).flatMap((f) => Object.values(f)).reduce((a, b) => a + b, 0);
+  let practiceLeft = PRACTICE_TOTAL - fixedPracticeTotal;
+  for (const cls of CLASSES) {
+    const titles = chaptersForClass(cls);
+    const fixed = PRACTICE_FIXED[cls.id] ?? {};
+    for (let i = 0; i < titles.length; i++) {
+      const n = i + 1;
+      if (fixed[n] != null) { practiceCounts.set(`${cls.id}:${n}`, fixed[n]); continue; }
+      if (practiceLeft > 0) { practiceCounts.set(`${cls.id}:${n}`, 1); practiceLeft -= 1; }
+      else practiceCounts.set(`${cls.id}:${n}`, 0);
+    }
+  }
+
+  if (chaptersEmpty || recordingsEmpty || filesEmpty || testsEmpty) {
+    for (const cls of CLASSES) {
+      const titles = chaptersForClass(cls);
+      const recCounts = distribute(cls.recordingTotal, cls.chapterCount, RECORDING_FIXED[cls.id] ?? {});
+      for (let i = 0; i < titles.length; i++) {
+        const n = i + 1;
+        const chapterId = `${cls.id}-ch${n}`;
+        if (chaptersEmpty) {
+          await setDoc(doc(db, "chapters", chapterId), { classId: cls.id, subjectId: cls.subjectId, number: n, title: titles[i] });
+          report.chapters += 1;
+        }
+        if (recordingsEmpty) {
+          for (let r = 1; r <= recCounts[i]; r++) {
+            await addDoc(collection(db, "recordings"), {
+              classId: cls.id, chapterId, number: r,
+              title: recordingTitle(cls, n, titles[i], r, recCounts[i]),
+              duration: recordingDuration(i * 7 + r),
+              url: null, teacher: cls.teacher, addedLabel: cls.addedLabel,
+            });
+            report.recordings += 1;
+          }
+        }
+        if (filesEmpty) {
+          const files = practiceFilesFor(cls, n, titles[i], practiceCounts.get(`${cls.id}:${n}`) ?? 0);
+          for (const f of files) {
+            await addDoc(collection(db, "practiceFiles"), { chapterId, title: f.title, kind: f.kind, url: null });
+            report.practiceFiles += 1;
+          }
+        }
+        if (testsEmpty) {
+          const testCount = cls.id === "maths-aftab" && n === 4 ? 5 : 1;
+          for (let t = 1; t <= testCount; t++) {
+            const qc = cls.id === "maths-aftab" ? AFTAB_QUESTION_COUNTS[n - 1] : 0;
+            await addDoc(collection(db, "tests"), {
+              chapterId, classId: cls.id, subjectId: cls.subjectId,
+              number: t, questionCount: qc, minutes: qc,
+            });
+            report.tests += 1;
+          }
+        }
+      }
+    }
+  }
+
+  if (await empty("questions")) {
+    // The 11 real Ch.1 questions attach to the Aftab Ch.1 Test 1 doc.
+    const snap = await getDocs(query(
+      collection(db, "tests"),
+      where("chapterId", "==", "maths-aftab-ch1"),
+      where("number", "==", 1), limit(1),
+    ));
+    if (!snap.empty) {
+      const testId = snap.docs[0].id;
+      for (let i = 0; i < REAL_CH1_QUESTIONS.length; i++) {
+        const q = REAL_CH1_QUESTIONS[i];
+        await addDoc(collection(db, "questions"), { testId, number: i + 1, text: q.text, options: q.options, answer: q.answer });
+        report.questions += 1;
+      }
+      // Test 1's playable count is the 11 real questions.
+      await updateDoc(doc(db, "tests", testId), { questionCount: 11, minutes: 11 });
+    }
+  }
+
+  if (await empty("guilds")) {
+    for (const g of GUILD_SEEDS) {
+      await setDoc(doc(db, "guilds", g.id), {
+        name: g.name, color: g.color, emblem: g.emblem,
+        founderId: "", founderName: g.founderName, members: [], wins: g.wins, createdAt: Date.now(),
+      });
+      report.guilds += 1;
+    }
+  }
+  if (await empty("queries")) {
+    for (const q of QUERY_SEEDS) {
+      await addDoc(collection(db, "queries"), {
+        authorId: "seed", authorName: q.authorName, subject: q.subject,
+        chapterId: "", chapterTitle: "", title: q.title, details: "",
+        meToo: [], status: "open", replies: [], createdAt: Date.now(),
+      });
+      report.queries += 1;
+    }
+  }
+  // Wall defaults + a general settings doc.
+  const wallSnap = await getDoc(doc(db, "settings", "wall"));
+  if (!wallSnap.exists()) {
+    await setDoc(doc(db, "settings", "wall"), { ...DEFAULT_WALL, tomatoes: {} });
+  }
+  return report;
+}
