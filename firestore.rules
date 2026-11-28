@@ -96,10 +96,16 @@ service cloud.firestore {
     }
 
     // ---------- test results ----------
-    // Owner creates/reads their own; admin reads all.
+    // Any signed-in student can LIST results: the leaderboard, weekly
+    // answers and chapter ranks are computed from everyone's results,
+    // and Firestore rules are not filters — a list query over the whole
+    // collection is denied unless the rule allows it outright (an
+    // owner-only list rule made every student's results vanish after
+    // reload, because the app reads the whole collection). The UI only
+    // ever shows points per student, never another student's answers.
+    // Creates are still owner-only; updates/deletes are admin-only.
     match /testResults/{id} {
-      allow get, list: if isAdmin()
-        || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow get, list: if isSignedIn();
       allow create: if isSignedIn()
         && request.resource.data.userId == request.auth.uid
         && isText(request.resource.data.testId);

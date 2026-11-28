@@ -300,7 +300,12 @@ function useCollection<T>(path: string, map: (id: string, d: DocumentData) => T)
   useEffect(() => {
     const unsub = onSnapshot(collection(db, path), (snap) => {
       setRows(snap.docs.map((d) => map(d.id, d.data())));
-    }, () => undefined);
+    }, (err) => {
+      // Never swallow listener errors silently: a denied query (e.g. a
+      // rules mismatch) used to show up as an empty list with no clue
+      // why. Surface it in the console instead.
+      console.error("[firestore] listen failed:", path, err.code, err.message);
+    });
     return unsub;
   }, [path]); // eslint-disable-line react-hooks/exhaustive-deps
   return rows;
@@ -689,23 +694,29 @@ export async function seedFirestore(): Promise<SeedReport> {
     }
   }
 
-  if (await empty("questions")) {
-    // The 11 real Ch.1 questions attach to the Aftab Ch.1 Test 1 doc.
+  // The 11 real Ch.1 questions belong to the chapter, not one teacher —
+  // attach them to BOTH classes' Ch.1 Test 1 (Aftab + Hashim), once each.
+  // Idempotent per test: re-running Seed skips a test that already has
+  // questions, so the Aftab set is never duplicated.
+  for (const chapterId of ["maths-aftab-ch1", "maths-hashim-ch1"]) {
     const snap = await getDocs(query(
       collection(db, "tests"),
-      where("chapterId", "==", "maths-aftab-ch1"),
+      where("chapterId", "==", chapterId),
       where("number", "==", 1), limit(1),
     ));
-    if (!snap.empty) {
-      const testId = snap.docs[0].id;
-      for (let i = 0; i < REAL_CH1_QUESTIONS.length; i++) {
-        const q = REAL_CH1_QUESTIONS[i];
-        await addDoc(collection(db, "questions"), { testId, number: i + 1, text: q.text, options: q.options, answer: q.answer });
-        report.questions += 1;
-      }
-      // Test 1's playable count is the 11 real questions.
-      await updateDoc(doc(db, "tests", testId), { questionCount: 11, minutes: 11 });
+    if (snap.empty) continue;
+    const testId = snap.docs[0].id;
+    const existing = await getDocs(query(
+      collection(db, "questions"), where("testId", "==", testId), limit(1),
+    ));
+    if (!existing.empty) continue;
+    for (let i = 0; i < REAL_CH1_QUESTIONS.length; i++) {
+      const q = REAL_CH1_QUESTIONS[i];
+      await addDoc(collection(db, "questions"), { testId, number: i + 1, text: q.text, options: q.options, answer: q.answer });
+      report.questions += 1;
     }
+    // Test 1's playable count is the 11 real questions.
+    await updateDoc(doc(db, "tests", testId), { questionCount: 11, minutes: 11 });
   }
 
   if (await empty("guilds")) {
