@@ -16,6 +16,7 @@ import { useStore, userById } from "../store";
 import { Avatar, Chip, EmptyState, Modal } from "../ui";
 import { GUILD_COLORS, GUILD_EMBLEMS } from "../data";
 import { CASTLE_IMG, CASTLE_SIZE, type CastleTier } from "../castleImages";
+import { MAP_TEXTURE } from "../mapTexture";
 import { BRICK_WALL } from "../brickWall";
 
 /* ------------------------------------------------------------------ */
@@ -143,8 +144,7 @@ export function GuildsPage() {
         onPointerUp={() => { drag.current = null; }} onPointerLeave={() => { drag.current = null; }}
         onWheel={onWheel}>
         <div className="map-inner" style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}>
-          <div className="map-coast" style={{ left: 120, top: 90, width: 1300, height: 800 }} />
-          <div className="map-coast" style={{ left: 240, top: 200, width: 480, height: 320, borderRadius: "50%" }} />
+          <img className="map-texture" src={MAP_TEXTURE} alt="" draggable={false} />
           <div className="compass" style={{ left: 90, top: 80, fontSize: 54 }}>✦<div style={{ fontSize: 13 }}>N</div></div>
           <div className="compass" style={{ left: 1300, top: 700, fontSize: 13, opacity: 0.6 }}>~ ~ ~ the old sea ~ ~ ~</div>
           {ranked.map((g, i) => {
@@ -159,7 +159,7 @@ export function GuildsPage() {
                   <img className="castle-img" src={CASTLE_IMG[tier]} alt={`${g.name} castle`} width={CASTLE_SIZE[tier]} draggable={false} />
                 </span>
                 <div className="gname">{g.name}</div>
-                <div className="gscore">{score} this week</div>
+                <div className="gscore"><span className="gscore-num">{score}</span> this week</div>
               </button>
             );
           })}
