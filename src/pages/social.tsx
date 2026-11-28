@@ -1,10 +1,10 @@
 // Guild Wars, Wall of Shame, Who's online, Query Board, Notices,
 // Leaderboard.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Ghost, Megaphone, Trophy, Swords, Zap, Users, Search,
-  MessageCircle, Plus, Volume2, VolumeX, Sun, Flashlight,
+  MessageCircle, Plus, Volume2, VolumeX, Sun, Flashlight, LocateFixed,
   Crown, Pencil, LogOut,
 } from "lucide-react";
 import {
@@ -67,6 +67,8 @@ export function GuildsPage() {
   const movedRef = useRef(false);
   const mapRef = useRef<HTMLDivElement | null>(null);
   const framedRef = useRef(false);
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
 
   // Weekly right answers (Mon–Sun PKT) per user, from real test + duel results.
   const weekStart = useMemo(() => {
@@ -92,26 +94,84 @@ export function GuildsPage() {
   const myGuild = store.guilds.find((g) => g.members.includes(me.id));
   const lastWeekWinner = [...store.guilds].sort((a, b) => b.wins - a.wins)[0];
 
-  // Frame all castles on first load: center the bounding box of the castle
-  // positions in the visible map (leaving room for the Standings panel on
-  // desktop), so no castle starts clipped off an edge.
-  useEffect(() => {
-    if (framedRef.current || store.guilds.length === 0) return;
+  // The parchment sheet itself: 1600 x 1000 (see .map-inner in styles.css).
+  const MAP_W = 1600;
+  const MAP_H = 1000;
+  const CASTLE_PAD = 180;
+
+  const castlePoints = () =>
+    ranked.map((g, i) => GUILD_POS[g.id] ?? { x: 200 + i * 160, y: 300 + (i % 3) * 180 });
+  const castlePtsRef = useRef<{ x: number; y: number }[]>([]);
+  useEffect(() => { castlePtsRef.current = castlePoints(); });
+
+  // Width the map can actually use (the Standings panel covers the right
+  // side on desktop).
+  const visibleSize = () => {
+    const el = mapRef.current;
+    if (!el || el.clientWidth === 0) return null;
+    const w = el.clientWidth, h = el.clientHeight;
+    return { w: w > 760 ? w - 360 : w, h };
+  };
+
+  // Zoom that fits the whole parchment sheet in the visible area.
+  const fitZoomFor = (vw: number, vh: number) =>
+    Math.max(0.2, Math.min(1.1, (vw - 40) / MAP_W, (vh - 40) / MAP_H));
+
+  // Center the whole sheet in the visible area.
+  const frameMap = () => {
+    const vs = visibleSize();
+    if (!vs) return;
+    const z = fitZoomFor(vs.w, vs.h);
+    setZoom(z);
+    setPan({ x: (vs.w - z * MAP_W) / 2, y: (vs.h - z * MAP_H) / 2 });
+  };
+
+  // Keep the view sane: where the sheet is bigger than the view, the view
+  // stays inside the sheet; where it is smaller, it stays centered. The
+  // window always contains the castle positions (with margin), so a castle
+  // can never be panned or zoomed off-screen.
+  function clampView(p: { x: number; y: number }, z: number): { x: number; y: number } {
+    const vs = visibleSize();
+    if (!vs) return p;
+    const visW = vs.w / z, visH = vs.h / z;
+    let lx = -p.x / z, ty = -p.y / z;
+    if (visW >= MAP_W) lx = (MAP_W - visW) / 2;
+    else lx = Math.min(Math.max(lx, 0), MAP_W - visW);
+    if (visH >= MAP_H) ty = (MAP_H - visH) / 2;
+    else ty = Math.min(Math.max(ty, 0), MAP_H - visH);
+    const pts = castlePtsRef.current;
+    if (pts.length > 0) {
+      const minX = Math.min(...pts.map((q) => q.x)) - CASTLE_PAD;
+      const maxX = Math.max(...pts.map((q) => q.x)) + CASTLE_PAD;
+      const minY = Math.min(...pts.map((q) => q.y)) - CASTLE_PAD;
+      const maxY = Math.max(...pts.map((q) => q.y)) + CASTLE_PAD;
+      if (visW >= maxX - minX) lx = Math.min(Math.max(lx, maxX - visW), minX);
+      else lx = (minX + maxX - visW) / 2;
+      if (visH >= maxY - minY) ty = Math.min(Math.max(ty, maxY - visH), minY);
+      else ty = (minY + maxY - visH) / 2;
+    }
+    return { x: -lx * z, y: -ty * z };
+  }
+
+  // Frame the whole sheet on first load, before paint, so the map fills the
+  // view with no offset strip and no cropping. Retries when guilds arrive
+  // if the map had no size yet.
+  useLayoutEffect(() => {
+    if (framedRef.current) return;
     const el = mapRef.current;
     if (!el || el.clientWidth === 0) return;
-    const pts = ranked.map((g, i) => GUILD_POS[g.id] ?? { x: 200 + i * 160, y: 300 + (i % 3) * 180 });
-    const pad = 120;
-    const minX = Math.min(...pts.map((p) => p.x)) - pad;
-    const maxX = Math.max(...pts.map((p) => p.x)) + pad;
-    const minY = Math.min(...pts.map((p) => p.y)) - pad;
-    const maxY = Math.max(...pts.map((p) => p.y)) + pad;
-    const w = el.clientWidth, h = el.clientHeight;
-    const fitW = w > 760 ? w - 360 : w; // Standings panel covers the right side on desktop
-    const z = Math.min(1.1, Math.max(0.5, (fitW - 60) / (maxX - minX), (h - 60) / (maxY - minY)));
-    setZoom(z);
-    setPan({ x: (fitW - z * (minX + maxX)) / 2, y: (h - z * (minY + maxY)) / 2 });
+    frameMap();
     framedRef.current = true;
-  }, [ranked, store.guilds]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [store.guilds]);
+
+  // A resize must not strand the map: re-clamp the current view.
+  useEffect(() => {
+    const onResize = () => setPan((p) => clampView(p, zoomRef.current));
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function onPointerDown(e: React.PointerEvent) {
     movedRef.current = false;
@@ -122,11 +182,19 @@ export function GuildsPage() {
     if (!d) return;
     const dx = e.clientX - d.sx, dy = e.clientY - d.sy;
     if (Math.abs(dx) + Math.abs(dy) > 5) movedRef.current = true;
-    setPan({ x: d.px + dx, y: d.py + dy });
+    setPan(clampView({ x: d.px + dx, y: d.py + dy }, zoomRef.current));
+  }
+  // Zoom, clamped to [fit zoom, 2], keeping the view clamped too.
+  function setZoomClamped(z: number) {
+    const vs = visibleSize();
+    const minZ = vs ? fitZoomFor(vs.w, vs.h) : 0.5;
+    const nz = Math.min(2, Math.max(minZ, z));
+    setZoom(nz);
+    setPan((p) => clampView(p, nz));
   }
   function onWheel(e: React.WheelEvent) {
     e.preventDefault();
-    setZoom((z) => Math.min(2, Math.max(0.5, z - e.deltaY * 0.001)));
+    setZoomClamped(zoomRef.current - e.deltaY * 0.001);
   }
 
   return (
@@ -137,8 +205,9 @@ export function GuildsPage() {
         <p style={{ opacity: 0.85, fontSize: 13 }}>This week · ends Sunday midnight (Pakistan time)</p>
       </div>
       <div className="zoom-btns">
-        <button onClick={() => setZoom((z) => Math.min(2, z + 0.2))}>+</button>
-        <button onClick={() => setZoom((z) => Math.max(0.5, z - 0.2))}>−</button>
+        <button onClick={() => setZoomClamped(zoomRef.current + 0.2)}>+</button>
+        <button onClick={() => setZoomClamped(zoomRef.current - 0.2)}>−</button>
+        <button onClick={() => frameMap()} title="Recenter map" aria-label="Recenter map"><LocateFixed size={20} /></button>
       </div>
       <div className="guild-map" ref={mapRef} onPointerDown={onPointerDown} onPointerMove={onPointerMove}
         onPointerUp={() => { drag.current = null; }} onPointerLeave={() => { drag.current = null; }}

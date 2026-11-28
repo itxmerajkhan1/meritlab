@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 import {
   updateProfileDoc, setUserStatus, deleteUserDoc, saveNotice, deleteNotice,
-  saveWallSettings, seedFirestore, attachCh1Questions, adminAdd, adminUpdate, adminDelete,
+  saveWallSettings, seedFirestore, scoreboardFor, attachCh1Questions, adminAdd, adminUpdate, adminDelete,
   type UserProfile,
 } from "../firebase";
 import { useStore, chaptersOfClass } from "../store";
@@ -24,6 +24,12 @@ export function ProfilePage(props: { theme: "light" | "dark"; onTheme: (t: "ligh
   const [photoUrl, setPhotoUrl] = useState(me.photoUrl);
   const [saving, setSaving] = useState(false);
   const memberSince = new Date(me.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  // Real stats, computed the same way as Home and the Leaderboard.
+  const board = scoreboardFor(me.id, store.results, store.duels, store.tug);
+  const myResults = store.results.filter((r) => r.userId === me.id);
+  const avg = myResults.length
+    ? Math.round(myResults.reduce((a, r) => a + r.score, 0) / myResults.length)
+    : 0;
 
   async function save() {
     setSaving(true);
@@ -61,6 +67,20 @@ export function ProfilePage(props: { theme: "light" | "dark"; onTheme: (t: "ligh
             <p className="sub" style={{ marginTop: 8 }}>Email: {me.email} — your email can&apos;t be changed here.</p>
           </div>
         </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 16 }}>
+        <h3>Your stats</h3>
+        <p className="sub" style={{ margin: "4px 0 14px" }}>From your real tests, duels and Tug of War matches — the same figures as Home and the Leaderboard.</p>
+        <div className="stat-cards" style={{ gridTemplateColumns: "1fr 1fr" }}>
+          <div className="card"><div className="sub">Points</div><div className="big">{board.points}</div></div>
+          <div className="card"><div className="sub">Daily streak</div><div className="big">{me.streak} {me.streak === 1 ? "day" : "days"}</div></div>
+          <div className="card"><div className="sub">Tests done</div><div className="big">{board.testsDone}</div></div>
+          <div className="card"><div className="sub">Chapters ranked</div><div className="big">{board.chaptersRanked}</div></div>
+          <div className="card"><div className="sub">Average score</div><div className="big">{avg}%</div></div>
+          <div className="card"><div className="sub">Wins</div><div className="big">{board.wins}</div></div>
+        </div>
+        {board.testsDone === 0 ? <p className="sub" style={{ marginTop: 10 }}>No tests taken yet — take your first test and your stats will appear here.</p> : null}
       </div>
 
       <div className="card" style={{ marginBottom: 16 }}>
