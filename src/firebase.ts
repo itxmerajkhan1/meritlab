@@ -607,10 +607,54 @@ export async function adminDelete(path: string, id: string): Promise<void> {
 /* the collections are empty, so it never overwrites real data.        */
 /* ------------------------------------------------------------------ */
 
-export type SeedReport = { subjects: number; classes: number; chapters: number; recordings: number; practiceFiles: number; tests: number; questions: number; guilds: number; queries: number };
+export type SeedReport = { subjects: number; classes: number; chapters: number; recordings: number; practiceFiles: number; tests: number; questions: number; guilds: number; queries: number; ch1Notes: string[] };
+
+export type Ch1AttachStatus = "attached" | "already" | "not-found" | "error";
+export type Ch1AttachReport = { chapterId: string; status: Ch1AttachStatus; count: number; detail: string };
+
+/**
+ * Attach the 11 real Ch.1 questions to BOTH classes' Ch.1 Test 1
+ * (Aftab + Hashim), once each. Uses single-field queries only
+ * (chapterId, then testId) with the Test-1 pick done client-side: the
+ * earlier version used a compound where(chapterId) + where(number)
+ * query, which needs a composite index that may not exist in the
+ * project — after a re-seed Hashim's Ch.1 still showed 0 Q while
+ * Aftab's showed 11. Idempotent per test: a test that already has
+ * questions is skipped, never duplicated. Per-chapter results are
+ * returned so the admin can SEE what happened instead of guessing.
+ */
+export async function attachCh1Questions(): Promise<Ch1AttachReport[]> {
+  const out: Ch1AttachReport[] = [];
+  for (const chapterId of ["maths-aftab-ch1", "maths-hashim-ch1"]) {
+    const label = chapterId === "maths-aftab-ch1" ? "Aftab Ch.1" : "Hashim Ch.1";
+    try {
+      const snap = await getDocs(query(collection(db, "tests"), where("chapterId", "==", chapterId)));
+      const testDoc = snap.docs.find((d) => num(d.data().number, 0) === 1) ?? null;
+      if (!testDoc) {
+        out.push({ chapterId, status: "not-found", count: 0, detail: `${label}: Test 1 not found — no questions attached.` });
+        continue;
+      }
+      const testId = testDoc.id;
+      const existing = await getDocs(query(collection(db, "questions"), where("testId", "==", testId), limit(1)));
+      if (!existing.empty) {
+        out.push({ chapterId, status: "already", count: 0, detail: `${label}: already has questions — skipped.` });
+        continue;
+      }
+      for (let i = 0; i < REAL_CH1_QUESTIONS.length; i++) {
+        const q = REAL_CH1_QUESTIONS[i];
+        await addDoc(collection(db, "questions"), { testId, number: i + 1, text: q.text, options: q.options, answer: q.answer });
+      }
+      await updateDoc(doc(db, "tests", testId), { questionCount: REAL_CH1_QUESTIONS.length, minutes: REAL_CH1_QUESTIONS.length });
+      out.push({ chapterId, status: "attached", count: REAL_CH1_QUESTIONS.length, detail: `${label}: attached ${REAL_CH1_QUESTIONS.length} questions.` });
+    } catch (e) {
+      out.push({ chapterId, status: "error", count: 0, detail: `${label}: failed — ${e instanceof Error ? e.message : String(e)}` });
+    }
+  }
+  return out;
+}
 
 export async function seedFirestore(): Promise<SeedReport> {
-  const report: SeedReport = { subjects: 0, classes: 0, chapters: 0, recordings: 0, practiceFiles: 0, tests: 0, questions: 0, guilds: 0, queries: 0 };
+  const report: SeedReport = { subjects: 0, classes: 0, chapters: 0, recordings: 0, practiceFiles: 0, tests: 0, questions: 0, guilds: 0, queries: 0, ch1Notes: [] };
   const empty = async (path: string) => (await getDocs(query(collection(db, path), limit(1)))).empty;
 
   if (await empty("subjects")) {
@@ -696,28 +740,11 @@ export async function seedFirestore(): Promise<SeedReport> {
 
   // The 11 real Ch.1 questions belong to the chapter, not one teacher —
   // attach them to BOTH classes' Ch.1 Test 1 (Aftab + Hashim), once each.
-  // Idempotent per test: re-running Seed skips a test that already has
-  // questions, so the Aftab set is never duplicated.
-  for (const chapterId of ["maths-aftab-ch1", "maths-hashim-ch1"]) {
-    const snap = await getDocs(query(
-      collection(db, "tests"),
-      where("chapterId", "==", chapterId),
-      where("number", "==", 1), limit(1),
-    ));
-    if (snap.empty) continue;
-    const testId = snap.docs[0].id;
-    const existing = await getDocs(query(
-      collection(db, "questions"), where("testId", "==", testId), limit(1),
-    ));
-    if (!existing.empty) continue;
-    for (let i = 0; i < REAL_CH1_QUESTIONS.length; i++) {
-      const q = REAL_CH1_QUESTIONS[i];
-      await addDoc(collection(db, "questions"), { testId, number: i + 1, text: q.text, options: q.options, answer: q.answer });
-      report.questions += 1;
-    }
-    // Test 1's playable count is the 11 real questions.
-    await updateDoc(doc(db, "tests", testId), { questionCount: 11, minutes: 11 });
-  }
+  // Runs on EVERY seed (not only when tests are empty) and reports
+  // per-chapter what happened, so a re-seed can be checked at a glance.
+  const ch1 = await attachCh1Questions();
+  report.questions += ch1.reduce((a, r) => a + r.count, 0);
+  report.ch1Notes = ch1.map((r) => r.detail);
 
   if (await empty("guilds")) {
     for (const g of GUILD_SEEDS) {

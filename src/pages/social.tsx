@@ -16,6 +16,7 @@ import { useStore, userById } from "../store";
 import { Avatar, Chip, EmptyState, Modal } from "../ui";
 import { GUILD_COLORS, GUILD_EMBLEMS } from "../data";
 import { CASTLE_IMG, CASTLE_SIZE, type CastleTier } from "../castleImages";
+import { BRICK_WALL } from "../brickWall";
 
 /* ------------------------------------------------------------------ */
 /* Guild Wars — realistic parchment map (spec 7)                       */
@@ -408,12 +409,28 @@ export function WallPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [soundOn]);
 
-  const rainDrops = useMemo(() => Array.from({ length: 90 }, (_, i) => ({
+  const rainDrops = useMemo(() => Array.from({ length: 170 }, (_, i) => ({
     left: (i * 37.7) % 100,
     delay: -((i * 0.53) % 2.4),
-    duration: 0.9 + ((i * 0.13) % 0.9),
-    opacity: 0.25 + ((i * 0.07) % 0.4),
+    duration: 0.7 + ((i * 0.13) % 0.7),
+    opacity: 0.35 + ((i * 0.07) % 0.45),
+    near: i % 3 !== 0,
   })), []);
+
+  // Real brick wall texture (generated) with a dark tint so the text
+  // stays readable; the tint goes violet in UV mode. The faint CSS grid
+  // underneath stays only as a fallback if the image ever fails.
+  function wallStyle(): React.CSSProperties {
+    const tint = mode === "uv"
+      ? "linear-gradient(rgba(38, 14, 78, 0.55), rgba(16, 6, 30, 0.72))"
+      : "linear-gradient(rgba(12, 7, 4, 0.5), rgba(12, 7, 4, 0.62))";
+    return {
+      backgroundImage: `${tint}, url(${BRICK_WALL})`,
+      backgroundSize: "cover",
+      backgroundPosition: "center",
+      backgroundAttachment: "fixed",
+    };
+  }
 
   function lightStyle(): React.CSSProperties {
     const px = `${pos.x}% ${pos.y}%`;
@@ -432,12 +449,12 @@ export function WallPage() {
   }
 
   return (
-    <div className={`wall-wrap ${mode === "uv" ? "uv" : ""}`}
+    <div className={`wall-wrap ${mode === "uv" ? "uv" : ""}`} style={wallStyle()}
       onPointerMove={(e) => setPos({ x: (e.clientX / window.innerWidth) * 100, y: (e.clientY / window.innerHeight) * 100 })}
       onClick={() => { if (soundOn) sound.current.start(); }}>
       <div className="rain-layer" aria-hidden>
         {rainDrops.map((d, i) => (
-          <span key={i} className="rain-drop" style={{ left: `${d.left}%`, animationDelay: `${d.delay}s`, animationDuration: `${d.duration}s`, opacity: d.opacity }} />
+          <span key={i} className={`rain-drop${d.near ? "" : " far"}`} style={{ left: `${d.left}%`, animationDelay: `${d.delay}s`, animationDuration: `${d.duration}s`, opacity: d.opacity }} />
         ))}
       </div>
       <div className="drainpipe" aria-hidden />

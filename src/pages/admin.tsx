@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 import {
   updateProfileDoc, setUserStatus, deleteUserDoc, saveNotice, deleteNotice,
-  saveWallSettings, seedFirestore, adminAdd, adminUpdate, adminDelete,
+  saveWallSettings, seedFirestore, attachCh1Questions, adminAdd, adminUpdate, adminDelete,
   type UserProfile,
 } from "../firebase";
 import { useStore, chaptersOfClass } from "../store";
@@ -214,13 +214,30 @@ function AdminContent() {
   const [expandedClass, setExpandedClass] = useState<string | null>(null);
   const [expandedChapter, setExpandedChapter] = useState<string | null>(null);
 
+  const [repairing, setRepairing] = useState(false);
+  const [repairMsg, setRepairMsg] = useState("");
+
+  async function doRepairCh1() {
+    setRepairing(true);
+    setRepairMsg("");
+    try {
+      const r = await attachCh1Questions();
+      setRepairMsg(r.map((x) => x.detail).join(" "));
+      store.toast("Ch.1 questions checked.");
+    } catch (e) {
+      setRepairMsg(e instanceof Error ? `Repair failed: ${e.message}` : "Repair failed.");
+    }
+    setRepairing(false);
+  }
+
   async function doSeed() {
     setSeeding(true);
     setSeedMsg("");
     try {
       const r = await seedFirestore();
       const total = r.subjects + r.classes + r.chapters + r.recordings + r.practiceFiles + r.tests + r.questions + r.guilds + r.queries;
-      setSeedMsg(total === 0 ? "Everything is already seeded — nothing was written." : `Seeded: ${r.subjects} subjects, ${r.classes} classes, ${r.chapters} chapters, ${r.recordings} recordings, ${r.practiceFiles} practice files, ${r.tests} tests, ${r.questions} questions, ${r.guilds} guilds, ${r.queries} questions.`);
+      const ch1Note = r.ch1Notes.length ? ` ${r.ch1Notes.join(" ")}` : "";
+      setSeedMsg(total === 0 ? `Everything is already seeded — nothing was written.${ch1Note}` : `Seeded: ${r.subjects} subjects, ${r.classes} classes, ${r.chapters} chapters, ${r.recordings} recordings, ${r.practiceFiles} practice files, ${r.tests} tests, ${r.questions} questions, ${r.guilds} guilds, ${r.queries} questions.${ch1Note}`);
     } catch (e) {
       setSeedMsg(e instanceof Error ? `Seeding failed: ${e.message}` : "Seeding failed.");
     }
@@ -259,9 +276,11 @@ function AdminContent() {
     <div>
       <div className="admin-panel">
         <h4><Database size={15} style={{ verticalAlign: "-2px" }} /> Seed initial data</h4>
-        <p className="hint">Writes the curriculum (6 classes, 116 chapters, recordings, practice files, tests, the 11 real Ch.1 questions, 7 guilds, 3 Query Board posts) — only into collections that are empty, so it never overwrites anything.</p>
+        <p className="hint">Writes the curriculum (6 classes, 116 chapters, recordings, practice files, tests, the 11 real Ch.1 questions, 7 guilds, 3 Query Board posts) — only into collections that are empty, so it never overwrites anything. “Fix Ch.1 questions” attaches the 11 real Ch.1 questions to both Maths classes’ Ch.1 Test 1 (Aftab + Hashim) and tells you exactly what it did.</p>
         <button className="btn" disabled={seeding} onClick={() => void doSeed()}>{seeding ? "Seeding…" : "Seed initial data"}</button>
+        <button className="btn btn-ghost" disabled={repairing} onClick={() => void doRepairCh1()} style={{ marginLeft: 8 }}>{repairing ? "Repairing…" : "Fix Ch.1 questions (Hashim)"}</button>
         {seedMsg ? <p className="sub" style={{ marginTop: 10 }}>{seedMsg}</p> : null}
+        {repairMsg ? <p className="sub" style={{ marginTop: 10 }}>{repairMsg}</p> : null}
       </div>
 
       <div className="admin-panel">

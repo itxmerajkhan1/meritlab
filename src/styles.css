@@ -301,9 +301,10 @@ p { margin: 0; }
 .wall-counts { font-family: "Playfair Display", serif; font-style: italic; text-align: center; color: #f87171; font-size: 16px; margin-top: 4px; }
 .wall-most { font-family: "Black Ops One", cursive; color: #e11d2e; font-size: 30px; margin: 26px 0 14px; }
 .torch-layer { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
-.rain-layer { position: fixed; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
-.rain-drop { position: absolute; top: -120px; width: 2px; height: 90px; background: linear-gradient(transparent, rgba(174, 194, 224, 0.55));
+.rain-layer { position: fixed; inset: 0; z-index: 3; pointer-events: none; overflow: hidden; }
+.rain-drop { position: absolute; top: -140px; width: 3px; height: 120px; background: linear-gradient(transparent, rgba(190, 212, 240, 0.8));
   animation: rain-fall linear infinite; transform: rotate(12deg); }
+.rain-drop.far { width: 2px; height: 80px; background: linear-gradient(transparent, rgba(174, 194, 224, 0.45)); }
 @keyframes rain-fall { to { transform: translateY(115vh) rotate(12deg); } }
 .drainpipe { position: fixed; right: 14px; top: 0; bottom: 0; width: 14px; z-index: 1;
   background: linear-gradient(90deg, #3d3d3d, #1c1c1c 60%, #555); border-radius: 0 0 8px 8px; opacity: 0.8; }
