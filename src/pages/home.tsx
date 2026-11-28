@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import {
   Flame, Trophy, Swords, Play, Megaphone, ChevronRight, BookOpen,
   FileText, Video, ArrowLeft, ArrowRight, Upload, Clock, Search,
+  MessageSquare, Sigma, Atom, CircleHelp,
 } from "lucide-react";
 import {
   greeting, firstName, scoreboardFor, timeAgo, youtubeEmbed, drivePreview,
@@ -12,6 +13,13 @@ import {
 } from "../firebase";
 import { useStore, chaptersOfClass, recordingsOfChapter, filesOfChapter, testsOfChapter, classOf, chapterOf } from "../store";
 import { Avatar, Chip, EmptyState, Modal, Ring, SubjectIcon } from "../ui";
+
+// Real outline subject icon (Lucide) for the blue class cards.
+function subjectIconEl(subjectId: string, size = 24) {
+  if (subjectId === "physics") return <Atom size={size} />;
+  if (subjectId === "english") return <BookOpen size={size} />;
+  return <Sigma size={size} />;
+}
 
 export function HomePage() {
   const store = useStore();
@@ -42,12 +50,12 @@ export function HomePage() {
       <div className="page-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
         <div>
           <div className="date-line">{dateLine}</div>
-          <h1>{greeting(firstName(me.displayName))}</h1>
+          <h1 className="greeting">{greeting(firstName(me.displayName))}</h1>
           <p className="sub">You&apos;re all caught up. Pick up where you left off.</p>
         </div>
         <div className="head-actions">
-          <button className="btn btn-ghost" onClick={store.openAsk}>Ask a question</button>
-          <button className="btn btn-ghost" onClick={() => store.go("courses")}>Courses →</button>
+          <button className="btn btn-ghost" onClick={store.openAsk}><CircleHelp size={16} /> Ask a question</button>
+          <button className="btn btn-ghost" onClick={() => store.go("courses")}>Courses <ArrowRight size={16} /></button>
         </div>
       </div>
 
@@ -55,8 +63,11 @@ export function HomePage() {
         <div>
           {latestRec && latestClass ? (
             <div className="hero">
-              <span className="chip" style={{ background: "rgba(255,255,255,0.2)", color: "#fff" }}>✦ New class · {latestClass.addedLabel.replace("new ", "")}</span>
-              <p className="hero-sub" style={{ marginTop: 12 }}>{latestClass.subjectId === "maths" ? "Mathematics" : latestClass.subjectId === "physics" ? "Physics" : "English"} · {latestClass.name}</p>
+              <div className="hero-top">
+                <span className="hero-ic">{subjectIconEl(latestClass.subjectId)}</span>
+                <div><strong>New class</strong><span>{latestClass.addedLabel.replace("new ", "")}</span></div>
+              </div>
+              <p className="hero-sub" style={{ marginTop: 18 }}>{latestClass.subjectId === "maths" ? "Mathematics" : latestClass.subjectId === "physics" ? "Physics" : "English"} · {latestClass.name}</p>
               <h2>Lecture {latestRec.number}</h2>
               <p className="hero-sub">Ch. {latestChapter?.number} · {latestChapter?.title}{latestRec.title.startsWith("Lecture") ? "" : ` — ${latestRec.title}`}</p>
               <div style={{ display: "flex", gap: 10, marginTop: 18, position: "relative", zIndex: 1 }}>
@@ -92,26 +103,27 @@ export function HomePage() {
           )}
 
           <div className="section-head"><h2>More new classes</h2></div>
-          <div className="card">
-            {newClasses.length === 0 ? (
-              <EmptyState icon={<Video size={28} />} title="No lectures yet" sub="Lectures will show up here once the admin adds them." />
-            ) : newClasses.map((rec) => {
-              const ch = chapterOf(store, rec.chapterId);
-              const cls = classOf(store, rec.classId);
-              return (
-                <div className="lecture-row" key={rec.id}>
-                  <span className="num-badge">{rec.number}</span>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <strong style={{ fontSize: 14 }}>Lecture {rec.number}</strong>
-                    <p className="sub">{cls?.name} · {cls?.subjectId === "maths" ? "Mathematics" : cls?.subjectId === "physics" ? "Physics" : "English"}</p>
-                    <p className="sub">Ch. {ch?.number} · {ch?.title}</p>
-                  </div>
-                  <span className="sub">{cls?.addedLabel}</span>
-                  <button className="btn btn-ghost btn-sm" onClick={() => store.go("courses", { play: rec.id })}><Play size={14} /> Watch</button>
-                </div>
-              );
-            })}
-          </div>
+          {newClasses.length === 0 ? (
+            <div className="card"><EmptyState icon={<Video size={28} />} title="No lectures yet" sub="Lectures will show up here once the admin adds them." /></div>
+          ) : (
+            <div className="class-cards">
+              {newClasses.map((rec) => {
+                const ch = chapterOf(store, rec.chapterId);
+                const cls = classOf(store, rec.classId);
+                return (
+                  <button key={rec.id} className="class-card" onClick={() => store.go("courses", { play: rec.id })}>
+                    <div className="hero-top">
+                      <span className="hero-ic">{subjectIconEl(cls?.subjectId ?? "maths")}</span>
+                      <div><strong>{cls?.name}</strong><span>{cls?.addedLabel}</span></div>
+                    </div>
+                    <h3>Lecture {rec.number}</h3>
+                    <p className="cc-sub">Ch. {ch?.number} · {ch?.title}</p>
+                    <span className="cc-watch"><Play size={14} /> Watch</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           <div className="section-head"><h2>Your subjects</h2><button className="link-btn" onClick={() => store.go("courses")}>All courses ›</button></div>
           <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))" }}>
@@ -131,12 +143,15 @@ export function HomePage() {
 
         <div>
           <div className="grid" style={{ gridTemplateColumns: "1fr 1fr" }}>
-            <div className="card stat-card">
-              <div><div className="big"><Flame size={22} color="#fb923c" /> {me.streak}</div><div className="lbl">days · Daily streak</div></div>
-              <Ring pct={Math.min(100, (me.streak / 7) * 100)} size={64} label={`${me.streak}d`} color="#fb923c" />
+            <div className="card stat-card-v">
+              <div className="top-row"><Flame size={26} color="#fb923c" /><Ring pct={Math.min(100, (me.streak / 7) * 100)} size={64} label={`${me.streak}d`} color="#fb923c" /></div>
+              <div className="big">{me.streak}<small> days</small></div>
+              <div className="lbl">Daily streak</div>
             </div>
-            <div className="card stat-card">
-              <div><div className="big"><Trophy size={22} color="#f2c200" /> {myPlace > 0 ? `#${myPlace}` : "—"}</div><div className="lbl">on the leaderboard</div></div>
+            <div className="card stat-card-v">
+              <div className="top-row"><Trophy size={26} color="#f2c200" /></div>
+              <div className="big">{myPlace > 0 ? `#${myPlace}` : "—"}</div>
+              <div className="lbl">on the leaderboard</div>
             </div>
           </div>
           <div className="card" style={{ marginTop: 16, display: "flex", gap: 12, alignItems: "center", cursor: "pointer" }} onClick={() => store.go("duels")}>
@@ -167,7 +182,7 @@ export function HomePage() {
                   <div className="q-title">{q.title}</div>
                   <div className="q-meta">{q.subject} · {q.authorName} · {timeAgo(q.createdAt)}</div>
                 </div>
-                <span className="sub">💬 {q.replies.length}</span>
+                <span className="sub" style={{ display: "flex", gap: 4, alignItems: "center" }}><MessageSquare size={13} /> {q.replies.length}</span>
               </div>
             ))}
             {store.queries.length === 0 ? <EmptyState icon={<BookOpen size={26} />} title="No questions yet" sub="Be the first to ask." /> : null}

@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import {
   User, Sun, Moon, Monitor, Trash2, Plus, Pencil, Megaphone, Ghost,
-  BookOpen, Users, ClipboardList, Database, Check,
+  BookOpen, Users, ClipboardList, Database, Check, ChevronDown, ChevronRight,
+  Video, FileText, BarChart3, Sparkles, ShieldCheck,
 } from "lucide-react";
 import {
   updateProfileDoc, setUserStatus, deleteUserDoc, saveNotice, deleteNotice,
@@ -49,7 +50,7 @@ export function ProfilePage(props: { theme: "light" | "dark"; onTheme: (t: "ligh
         <p className="sub">Change how you appear on MeritLab, and how the portal looks for you.</p>
       </div>
       <div className="card" style={{ marginBottom: 16 }}>
-        <h3>Photo and name</h3>
+        <h3 style={{ display: "flex", gap: 8, alignItems: "center" }}><User size={18} /> Photo and name</h3>
         <p className="sub" style={{ margin: "4px 0 16px" }}>This is how your teachers and classmates see you on the portal.</p>
         <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
           <Avatar name={name || me.displayName} photoUrl={photoUrl} size={72} />
@@ -70,7 +71,7 @@ export function ProfilePage(props: { theme: "light" | "dark"; onTheme: (t: "ligh
       </div>
 
       <div className="card" style={{ marginBottom: 16 }}>
-        <h3>Your stats</h3>
+        <h3 style={{ display: "flex", gap: 8, alignItems: "center" }}><BarChart3 size={18} /> Your stats</h3>
         <p className="sub" style={{ margin: "4px 0 14px" }}>From your real tests, duels and Tug of War matches — the same figures as Home and the Leaderboard.</p>
         <div className="stat-cards" style={{ gridTemplateColumns: "1fr 1fr" }}>
           <div className="card"><div className="sub">Points</div><div className="big">{board.points}</div></div>
@@ -84,7 +85,7 @@ export function ProfilePage(props: { theme: "light" | "dark"; onTheme: (t: "ligh
       </div>
 
       <div className="card" style={{ marginBottom: 16 }}>
-        <h3>Appearance</h3>
+        <h3 style={{ display: "flex", gap: 8, alignItems: "center" }}><Sun size={18} /> Appearance</h3>
         <p className="sub" style={{ margin: "4px 0 14px" }}>Choose light, dark, or follow your device&apos;s setting.</p>
         <div className="theme-cards">
           {([
@@ -101,7 +102,7 @@ export function ProfilePage(props: { theme: "light" | "dark"; onTheme: (t: "ligh
       </div>
 
       <div className="card" style={{ marginBottom: 16 }}>
-        <h3>Welcome animation</h3>
+        <h3 style={{ display: "flex", gap: 8, alignItems: "center" }}><Sparkles size={18} /> Welcome animation</h3>
         <p className="sub" style={{ margin: "4px 0 12px" }}>Plays when you open the portal in a new tab or reload. Tap anywhere to skip it.</p>
         <label style={{ display: "flex", gap: 10, alignItems: "center", fontWeight: 600 }}>
           <input type="checkbox" checked={me.showSplash} onChange={(e) => void updateProfileDoc(me.id, { showSplash: e.target.checked })} />
@@ -110,7 +111,7 @@ export function ProfilePage(props: { theme: "light" | "dark"; onTheme: (t: "ligh
       </div>
 
       <div className="card">
-        <h3>Account</h3>
+        <h3 style={{ display: "flex", gap: 8, alignItems: "center" }}><ShieldCheck size={18} /> Account</h3>
         <div className="user-row"><span style={{ flex: 1 }}>Role</span><Chip tone={me.role === "admin" ? "blue" : "grey"}>{me.role === "admin" ? "Admin" : "Student"}</Chip></div>
         <div className="user-row"><span style={{ flex: 1 }}>Sign in with</span><strong>Email</strong></div>
         <div className="user-row"><span style={{ flex: 1 }}>Member since</span><strong>{memberSince}</strong></div>
@@ -315,8 +316,8 @@ function AdminContent() {
             return (
               <div key={cls.id} style={{ borderTop: "1px solid var(--border)", padding: "10px 0" }}>
                 <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                  <button className="link-btn" style={{ color: "var(--text)", fontSize: 14 }} onClick={() => setExpandedClass(open ? null : cls.id)}>
-                    {open ? "▾" : "▸"} {cls.name}
+                  <button className="link-btn" style={{ color: "var(--text)", fontSize: 14, display: "inline-flex", gap: 4, alignItems: "center" }} onClick={() => setExpandedClass(open ? null : cls.id)}>
+                    {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />} {cls.name}
                   </button>
                   <span className="sub">{chs.length} chapters · {store.recordings.filter((r) => r.classId === cls.id).length} recordings</span>
                   <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
@@ -333,8 +334,8 @@ function AdminContent() {
                   return (
                     <div key={ch.id} style={{ marginLeft: 18, borderTop: "1px solid var(--border)", padding: "8px 0" }}>
                       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                        <button className="link-btn" style={{ color: "var(--text)" }} onClick={() => setExpandedChapter(chOpen ? null : ch.id)}>
-                          {chOpen ? "▾" : "▸"} Ch. {ch.number} — {ch.title}
+                        <button className="link-btn" style={{ color: "var(--text)", display: "inline-flex", gap: 4, alignItems: "center" }} onClick={() => setExpandedChapter(chOpen ? null : ch.id)}>
+                          {chOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />} Ch. {ch.number} — {ch.title}
                         </button>
                         <span className="sub">{recs.length} rec · {files.length} files · {tests.length} tests</span>
                         <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
@@ -354,7 +355,7 @@ function AdminContent() {
                           <p className="hint" style={{ marginTop: 10 }}>Practice files</p>
                           {files.map((f) => (
                             <div key={f.id} className="user-row">
-                              <span style={{ flex: 1, fontSize: 13 }}>{f.kind === "video" ? "🎬" : "📄"} {f.title} · {f.url ? "link set" : "not uploaded"}</span>
+                              <span style={{ flex: 1, fontSize: 13 }}>{f.kind === "video" ? <Video size={15} style={{ verticalAlign: "-2px" }} /> : <FileText size={15} style={{ verticalAlign: "-2px" }} />} {f.title} · {f.url ? "link set" : "not uploaded"}</span>
                               <button className="btn btn-ghost btn-sm" onClick={() => setEditFile({ id: f.id, title: f.title, kind: f.kind, url: f.url ?? "" })}>Edit link</button>
                               <button className="icon-btn" style={{ width: 30, height: 30 }} onClick={() => void adminDelete("practiceFiles", f.id)} aria-label="Delete file"><Trash2 size={14} /></button>
                             </div>

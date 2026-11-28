@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   ClipboardList, Swords, Zap, ChevronDown, ChevronUp, Play, Users,
-  Trophy, Clock, Search,
+  Trophy, Clock, Search, Shuffle, ArrowRight,
 } from "lucide-react";
 import {
   rankName, timeAgo, createDuel, updateDuel, createTugMatch,
@@ -104,9 +104,14 @@ export function PracticePage() {
         <div className="card"><div className="sub">Time per question</div><div className="big">{avgPerQ}s</div><div className="sub">on average, you get 1 min</div></div>
       </div>
 
-      <div className="section-head"><h2>Custom practice</h2></div>
       <div className="card">
-        <p className="sub" style={{ marginBottom: 14 }}>Pick chapters and get random questions from all their tests. None comes back until you&apos;ve seen every one. Just practice: it doesn&apos;t count for points or ranks.</p>
+        <div style={{ display: "flex", gap: 14, alignItems: "flex-start", marginBottom: 14 }}>
+          <span style={{ width: 48, height: 48, borderRadius: 12, background: "#0d9488", color: "#fff", display: "grid", placeItems: "center", flex: "0 0 auto" }}><Shuffle size={24} /></span>
+          <div>
+            <h3 style={{ fontSize: 20 }}>Custom practice</h3>
+            <p className="sub" style={{ marginTop: 2 }}>Pick chapters and get random questions from all their tests. None comes back until you&apos;ve seen every one. Just practice: it doesn&apos;t count for points or ranks.</p>
+          </div>
+        </div>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
           <strong>Chapters</strong>
           <button className="link-btn" onClick={() => setPicked(subjectChapters.map((c) => c.id))}>Pick all</button>
@@ -135,7 +140,7 @@ export function PracticePage() {
             <input type="checkbox" checked={timerOn} onChange={(e) => setTimerOn(e.target.checked)} /> Timer (a minute a question)
           </label>
           <button className="btn" disabled={picked.length === 0} onClick={startCustom}>
-            Start — {Math.min(qCount, Math.max(1, pickedQuestions))} questions · {Math.min(qCount, Math.max(1, pickedQuestions))} min
+            Make a test <ArrowRight size={16} /> · {Math.min(qCount, Math.max(1, pickedQuestions))} questions · {Math.min(qCount, Math.max(1, pickedQuestions))} min
           </button>
         </div>
         {!timerOn ? <p className="sub" style={{ marginTop: 8 }}>Timer off — take as long as you like. Still practice only, no points.</p> : null}

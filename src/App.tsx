@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Home, BookOpen, ClipboardList, Trophy, Swords, Zap, Castle, Users,
   Ghost, MessageCircle, Megaphone, User, Flame, Bell, Search, ChevronDown,
-  LogOut, ShieldCheck, Clock,
+  LogOut, ShieldCheck, Clock, Sun, Moon,
 } from "lucide-react";
 import {
   useAuth, useProfile, useUsers, useSubjects, useClasses, useChapters,
@@ -91,6 +91,21 @@ function AuthedApp(props: { uid: string; isAdmin: boolean; email: string }) {
     setPage(p);
     setParams(p2);
     window.scrollTo(0, 0);
+  }, []);
+
+  // Cursor-following blue glow (real site): a soft radial glow tracks the
+  // mouse over the main content. Positions live on :root as --mx / --my.
+  useEffect(() => {
+    let raf = 0;
+    const onMove = (e: PointerEvent) => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        document.documentElement.style.setProperty("--mx", `${(e.clientX / window.innerWidth) * 100}%`);
+        document.documentElement.style.setProperty("--my", `${(e.clientY / window.innerHeight) * 100}%`);
+      });
+    };
+    window.addEventListener("pointermove", onMove);
+    return () => { window.removeEventListener("pointermove", onMove); cancelAnimationFrame(raf); };
   }, []);
 
   // Presence: heartbeat every 60s while the app is open.
@@ -191,6 +206,7 @@ function AuthedApp(props: { uid: string; isAdmin: boolean; email: string }) {
     <StoreContext.Provider value={store}>
       <div className="app">
         <div className="wave-bg" />
+        <div className="cursor-glow" aria-hidden />
         <aside className="sidebar">
           <div className="logo-row"><span className="logo-mark">M</span><span>MeritLab</span></div>
           <nav className="nav">
@@ -219,7 +235,7 @@ function AuthedApp(props: { uid: string; isAdmin: boolean; email: string }) {
         </aside>
 
         <main className="main">
-          <TopBar onSignOut={() => void fbSignOut()} />
+          <TopBar onSignOut={() => void fbSignOut()} theme={theme} onToggleTheme={() => setThemePref(theme === "dark" ? "light" : "dark")} />
           {page === "home" ? <HomePage /> : null}
           {page === "courses" ? <CoursesPage /> : null}
           {page === "practice" ? <PracticePage /> : null}
@@ -253,7 +269,7 @@ function AuthedApp(props: { uid: string; isAdmin: boolean; email: string }) {
   );
 }
 
-function TopBar(props: { onSignOut: () => void }) {
+function TopBar(props: { onSignOut: () => void; theme: "light" | "dark"; onToggleTheme: () => void }) {
   const store = useStore();
   const [q, setQ] = useState("");
   const [focused, setFocused] = useState(false);
@@ -298,6 +314,7 @@ function TopBar(props: { onSignOut: () => void }) {
       </div>
       <div className="top-right">
         <span className="streak-pill"><Flame size={16} /> {store.profile.streak}</span>
+        <button className="icon-btn" onClick={props.onToggleTheme} aria-label="Toggle theme">{props.theme === "dark" ? <Moon size={18} /> : <Sun size={18} />}</button>
         <button className="icon-btn" onClick={() => store.go("notices")} aria-label="Notices"><Bell size={18} /></button>
         <button className="icon-btn" onClick={props.onSignOut} aria-label="Sign out"><LogOut size={18} /></button>
         <Avatar name={store.profile.displayName} photoUrl={store.profile.photoUrl} size={38} />

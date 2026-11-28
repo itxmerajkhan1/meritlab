@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Ghost, Megaphone, Trophy, Swords, Zap, Users, Search,
   MessageCircle, Plus, Volume2, VolumeX, Sun, Flashlight, LocateFixed,
-  Crown, Pencil, LogOut,
+  Crown, Pencil, LogOut, Star, Moon, Flame, Castle, Flag, Compass, Skull,
 } from "lucide-react";
 import {
   scoreboardFor, lastSeenText, isOnline, timeAgo, createGuild, updateGuild,
@@ -33,17 +33,18 @@ const GUILD_POS: Record<string, { x: number; y: number }> = {
   "ujala-ali": { x: 1080, y: 640 },
 };
 
-function emblemGlyph(e: string): string {
+// Guild emblems are real outline icons (Lucide) — never emoji glyphs.
+function emblemIcon(e: string, size = 20): React.ReactNode {
   switch (e) {
-    case "crown": return "♛";
-    case "star": return "★";
-    case "moon": return "☾";
-    case "flame": return "🔥";
-    case "lightning": return "⚡";
-    case "castle": return "♜";
-    case "sword": return "⚔";
-    case "skull": return "💀";
-    default: return "⚑";
+    case "crown": return <Crown size={size} />;
+    case "star": return <Star size={size} />;
+    case "moon": return <Moon size={size} />;
+    case "flame": return <Flame size={size} />;
+    case "lightning": return <Zap size={size} />;
+    case "castle": return <Castle size={size} />;
+    case "sword": return <Swords size={size} />;
+    case "skull": return <Skull size={size} />;
+    default: return <Flag size={size} />;
   }
 }
 function tierName(members: number, wins: number): string {
@@ -104,32 +105,40 @@ export function GuildsPage() {
   const castlePtsRef = useRef<{ x: number; y: number }[]>([]);
   useEffect(() => { castlePtsRef.current = castlePoints(); });
 
-  // Width the map can actually use (the Standings panel covers the right
-  // side on desktop).
+  // Width the map can actually use. The Standings panel floats ON TOP of
+  // the map, so the sheet uses the FULL width — the panel only reserves
+  // space for castle containment (a castle must never hide under it).
   const visibleSize = () => {
     const el = mapRef.current;
     if (!el || el.clientWidth === 0) return null;
-    const w = el.clientWidth, h = el.clientHeight;
-    return { w: w > 760 ? w - 360 : w, h };
+    return { w: el.clientWidth, h: el.clientHeight };
+  };
+  // Panel-free area, used only to keep castles out from under the panel.
+  const castleView = () => {
+    const vs = visibleSize();
+    if (!vs) return null;
+    return { w: vs.w > 760 ? vs.w - 360 : vs.w, h: vs.h };
   };
 
-  // Zoom that fits the whole parchment sheet in the visible area.
+  // Zoom that FILLS the visible area with the parchment sheet (cover, not
+  // contain) so no empty dark wood shows on wide screens.
   const fitZoomFor = (vw: number, vh: number) =>
-    Math.max(0.2, Math.min(1.1, (vw - 40) / MAP_W, (vh - 40) / MAP_H));
+    Math.max(0.2, Math.min(1.5, Math.max((vw - 20) / MAP_W, (vh - 20) / MAP_H)));
 
-  // Center the whole sheet in the visible area.
+  // Center the whole sheet in the visible area, then clamp so castles
+  // stay out from under the Standings panel.
   const frameMap = () => {
     const vs = visibleSize();
     if (!vs) return;
     const z = fitZoomFor(vs.w, vs.h);
     setZoom(z);
-    setPan({ x: (vs.w - z * MAP_W) / 2, y: (vs.h - z * MAP_H) / 2 });
+    setPan(clampView({ x: (vs.w - z * MAP_W) / 2, y: (vs.h - z * MAP_H) / 2 }, z));
   };
 
   // Keep the view sane: where the sheet is bigger than the view, the view
   // stays inside the sheet; where it is smaller, it stays centered. The
   // window always contains the castle positions (with margin), so a castle
-  // can never be panned or zoomed off-screen.
+  // can never be panned or zoomed off-screen or under the panel.
   function clampView(p: { x: number; y: number }, z: number): { x: number; y: number } {
     const vs = visibleSize();
     if (!vs) return p;
@@ -139,16 +148,18 @@ export function GuildsPage() {
     else lx = Math.min(Math.max(lx, 0), MAP_W - visW);
     if (visH >= MAP_H) ty = (MAP_H - visH) / 2;
     else ty = Math.min(Math.max(ty, 0), MAP_H - visH);
+    const cv = castleView();
     const pts = castlePtsRef.current;
-    if (pts.length > 0) {
+    if (cv && pts.length > 0) {
+      const cVisW = cv.w / z, cVisH = cv.h / z;
       const minX = Math.min(...pts.map((q) => q.x)) - CASTLE_PAD;
       const maxX = Math.max(...pts.map((q) => q.x)) + CASTLE_PAD;
       const minY = Math.min(...pts.map((q) => q.y)) - CASTLE_PAD;
       const maxY = Math.max(...pts.map((q) => q.y)) + CASTLE_PAD;
-      if (visW >= maxX - minX) lx = Math.min(Math.max(lx, maxX - visW), minX);
-      else lx = (minX + maxX - visW) / 2;
-      if (visH >= maxY - minY) ty = Math.min(Math.max(ty, maxY - visH), minY);
-      else ty = (minY + maxY - visH) / 2;
+      if (cVisW >= maxX - minX) lx = Math.min(Math.max(lx, maxX - cVisW), minX);
+      else lx = (minX + maxX - cVisW) / 2;
+      if (cVisH >= maxY - minY) ty = Math.min(Math.max(ty, maxY - cVisH), minY);
+      else ty = (minY + maxY - cVisH) / 2;
     }
     return { x: -lx * z, y: -ty * z };
   }
@@ -214,7 +225,7 @@ export function GuildsPage() {
         onWheel={onWheel}>
         <div className="map-inner" style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}>
           <img className="map-texture" src={MAP_TEXTURE} alt="" draggable={false} />
-          <div className="compass" style={{ left: 90, top: 80, fontSize: 54 }}>✦<div style={{ fontSize: 13 }}>N</div></div>
+          <div className="compass" style={{ left: 90, top: 80 }}><Compass size={54} /><div style={{ fontSize: 13 }}>N</div></div>
           <div className="compass" style={{ left: 1300, top: 700, fontSize: 13, opacity: 0.6 }}>~ ~ ~ the old sea ~ ~ ~</div>
           {ranked.map((g, i) => {
             const pos = GUILD_POS[g.id] ?? { x: 200 + i * 160, y: 300 + (i % 3) * 180 };
@@ -224,7 +235,7 @@ export function GuildsPage() {
               <button key={g.id} className="castle-marker" style={{ left: pos.x, top: pos.y }}
                 onClick={(e) => { if (movedRef.current) return; e.stopPropagation(); setSelected(g); }}>
                 <span className="castle-art">
-                  <span className="flag" style={{ color: g.color }}>{emblemGlyph(g.emblem)}</span>
+                  <span className="flag" style={{ color: g.color }}>{emblemIcon(g.emblem, 26)}</span>
                   <img className="castle-img" src={CASTLE_IMG[tier]} alt={`${g.name} castle`} width={CASTLE_SIZE[tier]} draggable={false} />
                 </span>
                 <div className="gname">{g.name}</div>
@@ -234,7 +245,7 @@ export function GuildsPage() {
           })}
         </div>
       </div>
-      <div className="candle">🕯️</div>
+      <div className="candle"><Flame size={44} color="#ffb43c" /></div>
 
       <div className="guild-panel">
         <h3>Standings</h3>
@@ -264,7 +275,7 @@ export function GuildsPage() {
             {ranked.map((g, i) => (
               <div className="row" key={g.id} onClick={() => setSelected(g)} style={{ cursor: "pointer" }}>
                 <span style={{ fontWeight: 700, width: 20 }}>{i + 1}.</span>
-                <span style={{ fontSize: 20 }}>{emblemGlyph(g.emblem)}</span>
+                <span style={{ display: "inline-flex", color: g.color }}>{emblemIcon(g.emblem, 20)}</span>
                 <span style={{ flex: 1, fontWeight: 700 }}>{g.name}</span>
                 <span style={{ fontSize: 13 }}>{g.members.length} of 5</span>
                 <strong>{guildScore(g)}</strong>
@@ -382,7 +393,7 @@ function GuildEditModal(props: { guild: GuildRow; onClose: () => void; onSaved: 
       </div>
       <div className="field"><label>Emblem</label>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {GUILD_EMBLEMS.map((e) => <button key={e} type="button" className={`emblem-btn ${emblem === e ? "sel" : ""}`} onClick={() => setEmblem(e)}>{emblemGlyph(e)}</button>)}
+          {GUILD_EMBLEMS.map((e) => <button key={e} type="button" className={`emblem-btn ${emblem === e ? "sel" : ""}`} onClick={() => setEmblem(e)}>{emblemIcon(e, 20)}</button>)}
         </div>
       </div>
     </Modal>
@@ -411,7 +422,7 @@ function GuildCreateModal(props: { onClose: () => void; onCreated: () => void })
       </div>
       <div className="field"><label>Emblem</label>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {GUILD_EMBLEMS.map((e) => <button key={e} type="button" className={`emblem-btn ${emblem === e ? "sel" : ""}`} onClick={() => setEmblem(e)}>{emblemGlyph(e)}</button>)}
+          {GUILD_EMBLEMS.map((e) => <button key={e} type="button" className={`emblem-btn ${emblem === e ? "sel" : ""}`} onClick={() => setEmblem(e)}>{emblemIcon(e, 20)}</button>)}
         </div>
       </div>
     </Modal>

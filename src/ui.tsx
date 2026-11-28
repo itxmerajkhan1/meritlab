@@ -4,7 +4,7 @@
 
 import { useEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { X } from "lucide-react";
+import { X, Sigma, Atom, Calculator, BookOpen } from "lucide-react";
 import { avatarColor, initials } from "./firebase";
 
 export function Modal(props: {
@@ -86,10 +86,11 @@ export function SubjectIcon(props: { icon: string; color: string; size?: number 
   const bg =
     props.color === "blue" ? "#2f7bff" : props.color === "red" ? "#e5484d" : props.color === "yellow" ? "#f2c200" : "#64748b";
   const fg = props.color === "yellow" ? "#1a1a1a" : "#fff";
-  const glyph = props.icon === "sigma" ? "Σ" : props.icon === "atom" ? "⚛" : props.icon === "calculator" ? "±" : "▤";
+  // Real outline icons (Lucide) — never text/emoji glyphs.
+  const Icon = props.icon === "sigma" ? Sigma : props.icon === "atom" ? Atom : props.icon === "calculator" ? Calculator : BookOpen;
   return (
-    <span className="subject-icon" style={{ width: size + 14, height: size + 14, background: bg, color: fg, fontSize: size }}>
-      {glyph}
+    <span className="subject-icon" style={{ width: size + 14, height: size + 14, background: bg, color: fg }}>
+      <Icon size={size} />
     </span>
   );
 }
