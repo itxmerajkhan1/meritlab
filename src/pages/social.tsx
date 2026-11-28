@@ -599,7 +599,7 @@ export function WallPage() {
         <p className="chalk uv-hidden" style={{ fontSize: 22 }}>we know you opened the portal just to look at this</p>
 
         <div className="newspaper">
-          <h3>The MeritLab Times</h3>
+          <h3>The PrepLab Times</h3>
           <h4>{store.wall.newspaperHeadline}</h4>
           <p>{store.wall.newspaperBody}</p>
           <p style={{ marginTop: 10 }}><strong>PROVISIONAL MERIT LIST</strong> — 1. {gone[0]?.displayName ?? "—"}, 2. {gone[1]?.displayName ?? "—"}, 3. …</p>

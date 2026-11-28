@@ -76,7 +76,7 @@ export function HomePage() {
               </div>
             </div>
           ) : (
-            <div className="hero"><h2>Welcome to MeritLab</h2><p className="hero-sub">Classes, tests and lectures will appear here once the admin seeds the content.</p></div>
+            <div className="hero"><h2>Welcome to PrepLab</h2><p className="hero-sub">Classes, tests and lectures will appear here once the admin seeds the content.</p></div>
           )}
 
           <div className="grid" style={{ gridTemplateColumns: "1fr 1fr", marginTop: 16 }}>

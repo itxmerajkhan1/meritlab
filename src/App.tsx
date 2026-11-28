@@ -37,6 +37,26 @@ const NAV: { id: PageId; label: string; icon: React.ReactNode }[] = [
   { id: "profile", label: "Profile", icon: <User size={19} /> },
 ];
 
+/* PrepLab logo — bold P lettermark on the app's blue gradient, with a
+   small check tucked under the bowl (prep / progress). Inline SVG so it
+   stays crisp at any size; used in the sidebar, login, splash and favicon. */
+function LogoMark({ size = 36 }: { size?: number }) {
+  return (
+    <svg className="logo-svg" width={size} height={size} viewBox="0 0 48 48" role="img" aria-label="PrepLab logo">
+      <defs>
+        <linearGradient id="plGrad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#1d4ed8" />
+          <stop offset="0.6" stopColor="#2f7bff" />
+          <stop offset="1" stopColor="#60a5fa" />
+        </linearGradient>
+      </defs>
+      <rect width="48" height="48" rx="12" fill="url(#plGrad)" />
+      <path fill="#fff" fillRule="evenodd" d="M15 9h12a10 10 0 0 1 0 20H21v10h-6zM21 15h7a4 4 0 0 1 0 8h-7z" />
+      <path d="M29 31l4 4 8-9" fill="none" stroke="#fff" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 function effectiveTheme(pref: "light" | "dark" | "auto"): "light" | "dark" {
   if (pref === "auto") return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
   return pref;
@@ -46,7 +66,7 @@ export default function App() {
   const authState = useAuth();
   return authState.status === "loading" ? (
     <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", background: "#0a1128", color: "#fff" }}>
-      <div style={{ textAlign: "center" }}><div className="logo-mark" style={{ margin: "0 auto 12px" }}>M</div>Loading MeritLab…</div>
+      <div style={{ textAlign: "center" }}><div style={{ display: "flex", justifyContent: "center", marginBottom: 12 }}><LogoMark /></div>Loading PrepLab…</div>
     </div>
   ) : authState.status === "out" || !authState.user ? (
     <LoginPage />
@@ -149,7 +169,7 @@ function AuthedApp(props: { uid: string; isAdmin: boolean; email: string }) {
     return (
       <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", background: "#0a1128", color: "#fff" }}>
         <div style={{ textAlign: "center", maxWidth: 420, padding: 20 }}>
-          <div className="logo-mark" style={{ margin: "0 auto 12px" }}>M</div>
+          <div style={{ display: "flex", justifyContent: "center", marginBottom: 12 }}><LogoMark /></div>
           <h2>Setting up your profile…</h2>
           <p style={{ color: "#93a1c7" }}>If this stays here, your account record wasn&apos;t created. Sign out and sign up again.</p>
           <button className="btn" style={{ marginTop: 14 }} onClick={() => void fbSignOut()}>Sign out</button>
@@ -208,7 +228,7 @@ function AuthedApp(props: { uid: string; isAdmin: boolean; email: string }) {
         <div className="wave-bg" />
         <div className="cursor-glow" aria-hidden />
         <aside className="sidebar">
-          <div className="logo-row"><span className="logo-mark">M</span><span>MeritLab</span></div>
+          <div className="logo-row"><LogoMark /><span>PrepLab</span></div>
           <nav className="nav">
             {NAV.map((n) => (
               <button key={n.id} className={`nav-item ${page === n.id ? "active" : ""}`} onClick={() => go(n.id)}>
@@ -256,8 +276,9 @@ function AuthedApp(props: { uid: string; isAdmin: boolean; email: string }) {
       {showSplash ? (
         <div className="splash" onClick={() => setShowSplash(false)}>
           <div>
+            <div style={{ display: "flex", justifyContent: "center", marginBottom: 14 }}><LogoMark size={56} /></div>
             <div className="splash-script">welcome</div>
-            <div className="splash-sub">to MeritLab</div>
+            <div className="splash-sub">to PrepLab</div>
           </div>
           <div className="splash-hint">Tap anywhere to skip</div>
         </div>
@@ -420,9 +441,9 @@ function LoginPage() {
   return (
     <div className="login-wrap">
       <div className="login-card">
-        <div className="logo-row" style={{ padding: "0 0 14px" }}><span className="logo-mark">M</span><span style={{ fontSize: 22 }}>MeritLab</span></div>
+        <div className="logo-row" style={{ padding: "0 0 14px" }}><LogoMark /><span style={{ fontSize: 22 }}>PrepLab</span></div>
         <h1>Every class. Every test. One place.</h1>
-        <p className="sub">The MeritLab student portal for HSSC Physics, Mathematics, English and General Maths.</p>
+        <p className="sub">The PrepLab student portal for HSSC Physics, Mathematics, English and General Maths.</p>
         {mode === "up" ? (
           <div className="field"><label>Display name</label><input className="input" placeholder="e.g. Meraj Khan" value={name} onChange={(e) => setName(e.target.value)} /></div>
         ) : null}

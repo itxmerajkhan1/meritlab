@@ -1,7 +1,7 @@
-# MeritLab — public student portal (Vite + React 19 + TypeScript + Firebase)
+# PrepLab — public student portal (Vite + React 19 + TypeScript + Firebase)
 
 A real, working ECAT student portal for HSSC Physics, Mathematics, English
-and General Maths — the public port of the MeritLab student portal, due
+and General Maths — the public port of the PrepLab student portal, due
 Sunday night 29 Nov 2026. Built from the video specs in
 `~/workspace/your_files/meritlab-clone/spec-from-video-1.md` … `spec-from-video-8.md`.
 

@@ -47,7 +47,7 @@ export function ProfilePage(props: { theme: "light" | "dark"; onTheme: (t: "ligh
     <div className="page">
       <div className="page-head">
         <h1>Profile</h1>
-        <p className="sub">Change how you appear on MeritLab, and how the portal looks for you.</p>
+        <p className="sub">Change how you appear on PrepLab, and how the portal looks for you.</p>
       </div>
       <div className="card" style={{ marginBottom: 16 }}>
         <h3 style={{ display: "flex", gap: 8, alignItems: "center" }}><User size={18} /> Photo and name</h3>
