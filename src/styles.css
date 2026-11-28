@@ -261,8 +261,9 @@ p { margin: 0; }
 .map-coast { position: absolute; border: 3px solid rgba(90, 60, 20, 0.55); border-radius: 48% 52% 55% 45% / 55% 48% 52% 45%; }
 .compass { position: absolute; font-family: "Playfair Display", serif; color: #5a3c14; text-align: center; opacity: 0.8; }
 .castle-marker { position: absolute; transform: translate(-50%, -100%); text-align: center; cursor: pointer; background: none; border: 0; padding: 0; }
-.castle-marker .castle { font-size: 44px; line-height: 1; filter: drop-shadow(0 6px 6px rgba(0,0,0,0.4)); }
-.castle-marker .flag { font-size: 26px; line-height: 1; }
+.castle-marker .castle-art { display: flex; flex-direction: column; align-items: center; }
+.castle-marker .flag { font-size: 26px; line-height: 1; margin-bottom: -10px; position: relative; z-index: 1; text-shadow: 0 1px 3px rgba(255, 240, 200, 0.9); }
+.castle-marker .castle-img { display: block; filter: drop-shadow(0 6px 6px rgba(0,0,0,0.35)); }
 .castle-marker .gname { font-family: "Playfair Display", serif; font-weight: 700; color: #2a1d12; font-size: 14px; text-shadow: 0 1px 0 rgba(255,240,200,0.7); }
 .castle-marker .gscore { font-family: "Playfair Display", serif; font-style: italic; color: #a11; font-size: 12px; }
 .guild-panel { position: absolute; right: 18px; top: 90px; width: 320px; max-height: calc(100vh - 130px); overflow-y: auto;

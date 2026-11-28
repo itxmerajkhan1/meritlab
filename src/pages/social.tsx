@@ -15,6 +15,7 @@ import {
 import { useStore, userById } from "../store";
 import { Avatar, Chip, EmptyState, Modal } from "../ui";
 import { GUILD_COLORS, GUILD_EMBLEMS } from "../data";
+import { CASTLE_IMG, CASTLE_SIZE, type CastleTier } from "../castleImages";
 
 /* ------------------------------------------------------------------ */
 /* Guild Wars — realistic parchment map (spec 7)                       */
@@ -62,6 +63,8 @@ export function GuildsPage() {
   const [standingsTab, setStandingsTab] = useState<"yours" | "how">("yours");
   const drag = useRef<{ sx: number; sy: number; px: number; py: number } | null>(null);
   const movedRef = useRef(false);
+  const mapRef = useRef<HTMLDivElement | null>(null);
+  const framedRef = useRef(false);
 
   // Weekly right answers (Mon–Sun PKT) per user, from real test + duel results.
   const weekStart = useMemo(() => {
@@ -86,6 +89,27 @@ export function GuildsPage() {
   const ranked = [...store.guilds].sort((a, b) => guildScore(b) - guildScore(a) || a.name.localeCompare(b.name));
   const myGuild = store.guilds.find((g) => g.members.includes(me.id));
   const lastWeekWinner = [...store.guilds].sort((a, b) => b.wins - a.wins)[0];
+
+  // Frame all castles on first load: center the bounding box of the castle
+  // positions in the visible map (leaving room for the Standings panel on
+  // desktop), so no castle starts clipped off an edge.
+  useEffect(() => {
+    if (framedRef.current || store.guilds.length === 0) return;
+    const el = mapRef.current;
+    if (!el || el.clientWidth === 0) return;
+    const pts = ranked.map((g, i) => GUILD_POS[g.id] ?? { x: 200 + i * 160, y: 300 + (i % 3) * 180 });
+    const pad = 120;
+    const minX = Math.min(...pts.map((p) => p.x)) - pad;
+    const maxX = Math.max(...pts.map((p) => p.x)) + pad;
+    const minY = Math.min(...pts.map((p) => p.y)) - pad;
+    const maxY = Math.max(...pts.map((p) => p.y)) + pad;
+    const w = el.clientWidth, h = el.clientHeight;
+    const fitW = w > 760 ? w - 360 : w; // Standings panel covers the right side on desktop
+    const z = Math.min(1.1, Math.max(0.5, (fitW - 60) / (maxX - minX), (h - 60) / (maxY - minY)));
+    setZoom(z);
+    setPan({ x: (fitW - z * (minX + maxX)) / 2, y: (h - z * (minY + maxY)) / 2 });
+    framedRef.current = true;
+  }, [ranked, store.guilds]);
 
   function onPointerDown(e: React.PointerEvent) {
     movedRef.current = false;
@@ -114,7 +138,7 @@ export function GuildsPage() {
         <button onClick={() => setZoom((z) => Math.min(2, z + 0.2))}>+</button>
         <button onClick={() => setZoom((z) => Math.max(0.5, z - 0.2))}>−</button>
       </div>
-      <div className="guild-map" onPointerDown={onPointerDown} onPointerMove={onPointerMove}
+      <div className="guild-map" ref={mapRef} onPointerDown={onPointerDown} onPointerMove={onPointerMove}
         onPointerUp={() => { drag.current = null; }} onPointerLeave={() => { drag.current = null; }}
         onWheel={onWheel}>
         <div className="map-inner" style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}>
@@ -125,11 +149,14 @@ export function GuildsPage() {
           {ranked.map((g, i) => {
             const pos = GUILD_POS[g.id] ?? { x: 200 + i * 160, y: 300 + (i % 3) * 180 };
             const score = guildScore(g);
+            const tier = tierName(g.members.length, g.wins) as CastleTier;
             return (
               <button key={g.id} className="castle-marker" style={{ left: pos.x, top: pos.y }}
                 onClick={(e) => { if (movedRef.current) return; e.stopPropagation(); setSelected(g); }}>
-                <span className="flag" style={{ color: g.color }}>{emblemGlyph(g.emblem)}</span>
-                <span className="castle">🏰</span>
+                <span className="castle-art">
+                  <span className="flag" style={{ color: g.color }}>{emblemGlyph(g.emblem)}</span>
+                  <img className="castle-img" src={CASTLE_IMG[tier]} alt={`${g.name} castle`} width={CASTLE_SIZE[tier]} draggable={false} />
+                </span>
                 <div className="gname">{g.name}</div>
                 <div className="gscore">{score} this week</div>
               </button>
