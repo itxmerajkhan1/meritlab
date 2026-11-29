@@ -55,7 +55,8 @@ import { PHYSICS_MARATHON_CHAPTERS } from "./physicsMarathon";
 import { MATHS_BOOK_CHAPTERS } from "./mathsBook";
 import { ECAT_PAST_PAPER_GROUPS } from "./ecatPastPapers";
 import { ATHENS_PAPER_GROUPS } from "./athensPaper";
-import { DERIVATIVES_SHEET_GROUPS } from "./derivativesSheet";
+import { DERIVATIVES_SHEET_GROUPS, type DerivativesSheetGroup } from "./derivativesSheet";
+import { DERIVATIVES_SHEETS2_GROUPS } from "./derivativesSheets2";
 
 export const ADMIN_EMAIL = "itxmerajkhan3109@gmail.com";
 
@@ -653,7 +654,7 @@ export async function adminDelete(path: string, id: string): Promise<void> {
 /* the collections are empty, so it never overwrites real data.        */
 /* ------------------------------------------------------------------ */
 
-export type SeedReport = { subjects: number; classes: number; chapters: number; recordings: number; practiceFiles: number; tests: number; questions: number; guilds: number; queries: number; ch1Notes: string[]; packNotes: string[]; marathonNotes: string[]; mathsBookNotes: string[]; ecatNotes: string[]; athensNotes: string[]; derivSheetNotes: string[] };
+export type SeedReport = { subjects: number; classes: number; chapters: number; recordings: number; practiceFiles: number; tests: number; questions: number; guilds: number; queries: number; ch1Notes: string[]; packNotes: string[]; marathonNotes: string[]; mathsBookNotes: string[]; ecatNotes: string[]; athensNotes: string[]; derivSheetNotes: string[]; derivSheets2Notes: string[] };
 
 export type Ch1AttachStatus = "attached" | "already" | "not-found" | "error";
 export type Ch1AttachReport = { chapterId: string; status: Ch1AttachStatus; count: number; detail: string };
@@ -952,8 +953,16 @@ export async function attachAthensPaperQuestions(): Promise<Ch1AttachReport[]> {
 }
 
 export async function attachDerivativesSheetQuestions(): Promise<Ch1AttachReport[]> {
+  return attachDerivativesSheetGroups(DERIVATIVES_SHEET_GROUPS);
+}
+
+export async function attachDerivativesSheets2Questions(): Promise<Ch1AttachReport[]> {
+  return attachDerivativesSheetGroups(DERIVATIVES_SHEETS2_GROUPS);
+}
+
+async function attachDerivativesSheetGroups(groups: DerivativesSheetGroup[]): Promise<Ch1AttachReport[]> {
   const out: Ch1AttachReport[] = [];
-  for (const group of DERIVATIVES_SHEET_GROUPS) {
+  for (const group of groups) {
     const subjectClasses = CLASSES.filter((c) => c.subjectId === group.subject);
     for (const cls of subjectClasses) {
       if (group.chapter > cls.chapterCount) continue;
@@ -1001,7 +1010,7 @@ export async function attachDerivativesSheetQuestions(): Promise<Ch1AttachReport
 }
 
 export async function seedFirestore(): Promise<SeedReport> {
-  const report: SeedReport = { subjects: 0, classes: 0, chapters: 0, recordings: 0, practiceFiles: 0, tests: 0, questions: 0, guilds: 0, queries: 0, ch1Notes: [], packNotes: [], marathonNotes: [], mathsBookNotes: [], ecatNotes: [], athensNotes: [], derivSheetNotes: [] };
+  const report: SeedReport = { subjects: 0, classes: 0, chapters: 0, recordings: 0, practiceFiles: 0, tests: 0, questions: 0, guilds: 0, queries: 0, ch1Notes: [], packNotes: [], marathonNotes: [], mathsBookNotes: [], ecatNotes: [], athensNotes: [], derivSheetNotes: [], derivSheets2Notes: [] };
   const empty = async (path: string) => (await getDocs(query(collection(db, path), limit(1)))).empty;
 
   if (await empty("subjects")) {
@@ -1141,6 +1150,17 @@ export async function seedFirestore(): Promise<SeedReport> {
   const derivSheet = await attachDerivativesSheetQuestions();
   report.questions += derivSheet.reduce((a, r) => a + r.count, 0);
   report.derivSheetNotes = derivSheet.map((r) => r.detail);
+
+  // Derivatives Practice Sheets 01, 03, 04, 05, 06 (MathsFlix, 121 real
+  // MCQs into Maths Ch.17 Derivatives, both classes) — same "runs on EVERY
+  // seed" rule as Sheet 07, so a re-seed attaches them to new labelled tests
+  // without duplicating anything already there. MathsFlix material, NOT
+  // MeritLab content. Sheet 03's key was wrong on 10 of 15 (corrected by
+  // verified re-solving); Sheet 01's key on 1 of 50; Sheets 04/05/06 keys
+  // verified fully correct.
+  const derivSheets2 = await attachDerivativesSheets2Questions();
+  report.questions += derivSheets2.reduce((a, r) => a + r.count, 0);
+  report.derivSheets2Notes = derivSheets2.map((r) => r.detail);
 
   if (await empty("guilds")) {
     for (const g of GUILD_SEEDS) {
