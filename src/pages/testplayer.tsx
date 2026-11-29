@@ -201,7 +201,11 @@ export function TestPlayer(props: {
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 16 }}>
               <button className="btn btn-ghost btn-sm" disabled={idx === 0} onClick={() => goTo(idx - 1)}><ChevronLeft size={15} /> Previous</button>
               <span className="sub">{idx + 1}/{total}</span>
-              <button className="btn btn-ghost btn-sm" disabled={idx === total - 1} onClick={() => goTo(idx + 1)}>Next <ChevronRight size={15} /></button>
+              {idx === total - 1 ? (
+                <button className="btn btn-sm" onClick={() => setShowHandIn(true)}>Hand in — result dekho</button>
+              ) : (
+                <button className="btn btn-ghost btn-sm" onClick={() => goTo(idx + 1)}>Next <ChevronRight size={15} /></button>
+              )}
             </div>
           </div>
         </div>
