@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import {
   useAuth, useProfile, useUsers, useSubjects, useClasses, useChapters,
-  useRecordings, usePracticeFiles, useTests, useQuestions, useResults,
+  useRecordings, usePracticeFiles, useTests, useResults,
   useQueries, useNotices, useGuilds, useDuels, useTugMatches, useWallSettings,
   fbSignIn, fbSignUp, fbResetPassword, fbSignOut, touchPresence, isAdminUser,
   updateProfileDoc, postQuery, type PageId,
@@ -98,7 +98,6 @@ function AuthedApp(props: { uid: string; isAdmin: boolean; email: string }) {
   const recordings = useRecordings();
   const files = usePracticeFiles();
   const tests = useTests();
-  const questions = useQuestions();
   const results = useResults();
   const queries = useQueries();
   const notices = useNotices();
@@ -180,14 +179,14 @@ function AuthedApp(props: { uid: string; isAdmin: boolean; email: string }) {
     return {
       user: { uid: props.uid, email: props.email } as Store["user"],
       profile, isAdmin: props.isAdmin,
-      users, subjects, classes, chapters, recordings, files, tests, questions,
+      users, subjects, classes, chapters, recordings, files, tests,
       results, queries, notices, guilds, duels, tug, wall,
       page, params, go, toast,
       openAsk: () => setAskOpen(true),
       theme,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profile, props.uid, props.isAdmin, users, subjects, classes, chapters, recordings, files, tests, questions, results, queries, notices, guilds, duels, tug, wall, page, params, go, toast, theme]);
+  }, [profile, props.uid, props.isAdmin, users, subjects, classes, chapters, recordings, files, tests, results, queries, notices, guilds, duels, tug, wall, page, params, go, toast, theme]);
 
   if (!profile) {
     // Still waiting (under the 15s timeout): a calm loading animation,

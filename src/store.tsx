@@ -5,7 +5,7 @@ import { createContext, useContext } from "react";
 import type { User as FirebaseUser } from "firebase/auth";
 import type {
   PageId, UserProfile, Subject, ClassRow, ChapterRow, RecordingRow,
-  PracticeFileRow, TestRow, QuestionRow, TestResult, QueryPost,
+  PracticeFileRow, TestRow, TestResult, QueryPost,
   NoticeRow, GuildRow, DuelRow, TugMatch, WallSettings,
 } from "./firebase";
 
@@ -22,7 +22,6 @@ export type Store = {
   recordings: RecordingRow[];
   files: PracticeFileRow[];
   tests: TestRow[];
-  questions: QuestionRow[];
   results: TestResult[];
   queries: QueryPost[];
   notices: NoticeRow[];
@@ -65,9 +64,6 @@ export function filesOfChapter(store: Store, chapterId: string): PracticeFileRow
 }
 export function testsOfChapter(store: Store, chapterId: string): TestRow[] {
   return store.tests.filter((t) => t.chapterId === chapterId).sort((a, b) => a.number - b.number);
-}
-export function questionsOfTest(store: Store, testId: string): QuestionRow[] {
-  return store.questions.filter((q) => q.testId === testId).sort((a, b) => a.number - b.number);
 }
 export function userById(store: Store, uid: string): UserProfile | undefined {
   return store.users.find((u) => u.id === uid);

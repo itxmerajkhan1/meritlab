@@ -7,9 +7,10 @@ import {
 } from "lucide-react";
 import {
   rankName, timeAgo, createDuel, updateDuel, createTugMatch,
-  updateTugMatch, type TestRow, type QuestionRow,
+  updateTugMatch, fetchQuestionsForTest, fetchQuestionsForTests,
+  useTestQuestions, type TestRow, type QuestionRow,
 } from "../firebase";
-import { useStore, chaptersOfClass, testsOfChapter, questionsOfTest, chapterOf, userById } from "../store";
+import { useStore, chaptersOfClass, testsOfChapter, chapterOf, userById } from "../store";
 import { Avatar, Chip, EmptyState, Modal, Ring } from "../ui";
 import { TestPlayer } from "./testplayer";
 
@@ -21,6 +22,11 @@ export function PracticePage() {
   const [qCount, setQCount] = useState(25);
   const [timerOn, setTimerOn] = useState(true);
   const [active, setActive] = useState<{ test: TestRow; chapterTitle: string; questions: QuestionRow[]; mode: "test" | "practice" } | null>(null);
+  // A chapter test whose questions are being loaded on demand (or a
+  // deep-linked test, see below). Its rows arrive via useTestQuestions;
+  // nothing here reads the questions collection directly.
+  const [pendingTest, setPendingTest] = useState<{ test: TestRow; chapterTitle: string } | null>(null);
+  const [customLoading, setCustomLoading] = useState(false);
 
   const myResults = store.results.filter((r) => r.userId === store.profile.id);
   // Header stats count EVERY attempt (chapter tests + custom practice) —
@@ -41,19 +47,25 @@ export function PracticePage() {
   const accuracy = totalQuestions ? Math.round((correctTotal / totalQuestions) * 100) : 0;
   const avgPerQ = answeredTotal ? Math.round(myResults.reduce((a, r) => a + r.timeUsedSec, 0) / answeredTotal) : 0;
 
-  // Deep link: start a test directly.
+  // Deep link: start a test directly. A deep-linked test is treated
+  // exactly like a clicked chapter test: its questions load on demand
+  // through useTestQuestions below.
   const linkedTest = testParam ? store.tests.find((t) => t.id === testParam) : undefined;
+  const effectivePending = pendingTest ?? (linkedTest && !active
+    ? { test: linkedTest, chapterTitle: chapterOf(store, linkedTest.chapterId)?.title ?? "" }
+    : null);
+  const { questions: pendingQuestions, loading: pendingLoading } = useTestQuestions(effectivePending?.test.id ?? null);
   const subjectClasses = store.classes.filter((c) => c.subjectId === subject);
   const subjectChapters = store.chapters.filter((c) => c.subjectId === subject).sort((a, b) => a.number - b.number);
   const pickedQuestions = useMemo(() => {
     let total = 0;
     for (const cid of picked) {
       const tests = testsOfChapter(store, cid);
-      total += tests.reduce((a, t) => a + questionsOfTest(store, t.id).length, 0);
+      total += tests.reduce((a, t) => a + t.questionCount, 0);
     }
     return total;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [picked, store.tests, store.questions]);
+  }, [picked, store.tests]);
 
   function bestScoreForChapter(chapterId: string): number | null {
     const rs = myResults.filter((r) => r.chapterId === chapterId && !r.practice);
@@ -61,28 +73,41 @@ export function PracticePage() {
     return Math.max(...rs.map((r) => r.score));
   }
 
-  if (linkedTest && !active) {
-    const ch = chapterOf(store, linkedTest.chapterId);
-    const qs = questionsOfTest(store, linkedTest.id);
-    if (qs.length === 0) {
-      return (
-        <div className="page">
-          <div className="page-head"><h1>{ch?.title} — Test {linkedTest.number}</h1><p className="sub">Questions for this test are coming soon.</p></div>
-          <div className="card"><EmptyState icon={<ClipboardList size={26} />} title="Questions coming soon" sub="The question bank for this test hasn't been added yet. Only Ch. 1 Number Systems and Complex Numbers has real questions so far." /></div>
-          <button className="btn btn-ghost" style={{ marginTop: 14 }} onClick={() => store.go("practice")}>Back to Practice tests</button>
-        </div>
-      );
-    }
-    return <TestPlayer test={linkedTest} chapterTitle={ch?.title ?? ""} questions={qs} mode="test" onExit={() => store.go("practice")} />;
-  }
   if (active) {
     return <TestPlayer test={active.test} chapterTitle={active.chapterTitle} questions={active.questions} mode={active.mode} onExit={() => setActive(null)} />;
   }
+  if (effectivePending) {
+    const ch = chapterOf(store, effectivePending.test.chapterId);
+    const exitPending = () => { if (pendingTest) setPendingTest(null); else store.go("practice"); };
+    if (pendingLoading) {
+      return (
+        <div className="page">
+          <div className="page-head"><h1>{ch?.title} — Test {effectivePending.test.number}</h1><p className="sub">Loading questions…</p></div>
+          <div className="card"><p className="sub">Loading questions…</p></div>
+        </div>
+      );
+    }
+    if (pendingQuestions.length === 0) {
+      return (
+        <div className="page">
+          <div className="page-head"><h1>{ch?.title} — Test {effectivePending.test.number}</h1><p className="sub">Questions for this test are coming soon.</p></div>
+          <div className="card"><EmptyState icon={<ClipboardList size={26} />} title="Questions coming soon" sub="The question bank for this test hasn't been added yet. Only Ch. 1 Number Systems and Complex Numbers has real questions so far." /></div>
+          <button className="btn btn-ghost" style={{ marginTop: 14 }} onClick={exitPending}>Back to Practice tests</button>
+        </div>
+      );
+    }
+    return <TestPlayer test={effectivePending.test} chapterTitle={effectivePending.chapterTitle} questions={pendingQuestions} mode="test" onExit={exitPending} />;
+  }
 
-  function startCustom() {
-    const pool: QuestionRow[] = [];
-    for (const cid of picked) {
-      for (const t of testsOfChapter(store, cid)) pool.push(...questionsOfTest(store, t.id));
+  async function startCustom() {
+    if (customLoading) return;
+    setCustomLoading(true);
+    let pool: QuestionRow[] = [];
+    try {
+      const testIds = picked.flatMap((cid) => testsOfChapter(store, cid).map((t) => t.id));
+      pool = await fetchQuestionsForTests(testIds);
+    } finally {
+      setCustomLoading(false);
     }
     if (pool.length === 0) { store.toast("No real questions in the chapters you picked yet."); return; }
     const shuffled = [...pool].sort(() => Math.random() - 0.5);
@@ -131,7 +156,7 @@ export function PracticePage() {
             <div className="chapter-pick">
               {chaptersOfClass(store, cls.id).map((c) => {
                 const tests = testsOfChapter(store, c.id);
-                const qc = tests.reduce((a, t) => a + questionsOfTest(store, t.id).length, 0);
+                const qc = tests.reduce((a, t) => a + t.questionCount, 0);
                 const sel = picked.includes(c.id);
                 return (
                   <button key={c.id} className={`pick-card ${sel ? "selected" : ""}`} onClick={() => setPicked(sel ? picked.filter((x) => x !== c.id) : [...picked, c.id])}>
@@ -156,8 +181,8 @@ export function PracticePage() {
           {/* The button label shows what the test WILL contain: with no
               chapters picked that is 0 — the old Math.max(1, …) floor
               printed "1 questions · 1 min" on a disabled button. */}
-          <button className="btn" disabled={picked.length === 0} onClick={startCustom}>
-            Make a test <ArrowRight size={16} /> · {picked.length === 0 ? 0 : Math.min(qCount, pickedQuestions)} questions · {picked.length === 0 ? 0 : Math.min(qCount, pickedQuestions)} min
+          <button className="btn" disabled={picked.length === 0 || customLoading} onClick={() => void startCustom()}>
+            {customLoading ? "Loading questions…" : (<>Make a test <ArrowRight size={16} /> · {picked.length === 0 ? 0 : Math.min(qCount, pickedQuestions)} questions · {picked.length === 0 ? 0 : Math.min(qCount, pickedQuestions)} min</>)}
           </button>
         </div>
         {!timerOn ? <p className="sub" style={{ marginTop: 8 }}>Timer off — take as long as you like. Still practice only, no points.</p> : null}
@@ -198,8 +223,9 @@ export function PracticePage() {
             // seed leaves empty placeholder tests behind (e.g. Maths
             // Aftab Ch.4 Tests 2–5); showing them as "0 Q" rows looks
             // broken, so they are hidden here (the admin still sees them
-            // in Admin → Content).
-            const tests = testsOfChapter(store, c.id).filter((t) => questionsOfTest(store, t.id).length > 0);
+            // in Admin → Content). Playability comes from the stored
+            // questionCount, kept true by attach + the Admin recount.
+            const tests = testsOfChapter(store, c.id).filter((t) => t.questionCount > 0);
             const best = (() => {
               const rs = myResults.filter((r) => r.chapterId === c.id && !r.practice);
               return rs.length ? Math.max(...rs.map((r) => r.score)) : null;
@@ -211,12 +237,10 @@ export function PracticePage() {
                   <div style={{ display: "flex", gap: 8 }}>
                     {tests.map((t) => {
                       const taken = myResults.some((r) => r.testId === t.id && !r.practice);
-                      const realQ = questionsOfTest(store, t.id).length;
+                      const realQ = t.questionCount;
                       return (
                         <button key={t.id} className="btn btn-ghost btn-sm" onClick={() => {
-                          const qs = questionsOfTest(store, t.id);
-                          if (qs.length === 0) { store.toast("Questions for this test are coming soon."); return; }
-                          setActive({ test: t, chapterTitle: c.title, questions: qs, mode: "test" });
+                          setPendingTest({ test: t, chapterTitle: c.title });
                         }}>
                           Test {t.number}{t.label ? ` · ${t.label}` : ""} {taken ? "· Retake" : "· New"} — {realQ} Q
                         </button>
@@ -245,6 +269,7 @@ export function DuelsPage() {
   const [chapterId, setChapterId] = useState("");
   const [testId, setTestId] = useState("");
   const [duelTest, setDuelTest] = useState<{ test: TestRow; chapterTitle: string; duelId: string } | null>(null);
+  const { questions: duelQuestions, loading: duelLoading } = useTestQuestions(duelTest?.test.id ?? null);
 
   const myDuels = store.duels.filter((d) => d.challengerId === me.id || d.opponentId === me.id)
     .sort((a, b) => b.createdAt - a.createdAt);
@@ -280,9 +305,25 @@ export function DuelsPage() {
   }
 
   if (duelTest) {
-    const qs = questionsOfTest(store, duelTest.test.id);
+    if (duelLoading) {
+      return (
+        <div className="page">
+          <div className="page-head"><h1>{duelTest.chapterTitle}</h1><p className="sub">Loading questions…</p></div>
+          <div className="card"><p className="sub">Loading questions…</p></div>
+        </div>
+      );
+    }
+    if (duelQuestions.length === 0) {
+      return (
+        <div className="page">
+          <div className="page-head"><h1>{duelTest.chapterTitle}</h1><p className="sub">Questions for this test are coming soon.</p></div>
+          <div className="card"><EmptyState icon={<ClipboardList size={26} />} title="Questions coming soon" sub="The question bank for this test hasn't been added yet. Only Ch. 1 Number Systems and Complex Numbers has real questions so far." /></div>
+          <button className="btn btn-ghost" style={{ marginTop: 14 }} onClick={() => setDuelTest(null)}>Back to Duels</button>
+        </div>
+      );
+    }
     return (
-      <TestPlayer test={duelTest.test} chapterTitle={duelTest.chapterTitle} questions={qs} mode="duel"
+      <TestPlayer test={duelTest.test} chapterTitle={duelTest.chapterTitle} questions={duelQuestions} mode="duel"
         duelId={duelTest.duelId} onExit={() => setDuelTest(null)}
         onDuelDone={(score, total, timeSec) => void resolveDuel(duelTest.duelId, score, total, timeSec)} />
     );
@@ -291,19 +332,18 @@ export function DuelsPage() {
   const candidates = store.users.filter((u) => u.id !== me.id && u.status === "approved" && u.displayName.toLowerCase().includes(search.toLowerCase()));
   const chapter = chapterOf(store, chapterId);
   // Duel picker: only tests with real attached questions, and the count
-  // shown is the real attached-question count — the stored questionCount
-  // on a test doc can be a stale seed placeholder (e.g. 25 on an empty
-  // test), so it must never be displayed to students.
-  const chapterTests = chapterId ? testsOfChapter(store, chapterId).filter((t) => questionsOfTest(store, t.id).length > 0) : [];
+  // shown is the stored questionCount — kept true by the attach
+  // functions and the Admin "Recount test questions" fix.
+  const chapterTests = chapterId ? testsOfChapter(store, chapterId).filter((t) => t.questionCount > 0) : [];
   const chosenTest = chapterTests.find((t) => t.id === testId);
-  const chosenQ = chosenTest ? questionsOfTest(store, chosenTest.id).length : 0;
+  const chosenQ = chosenTest ? chosenTest.questionCount : 0;
   const takenIds = new Set(store.results.filter((r) => r.userId === me.id && !r.practice).map((r) => r.testId));
 
   async function startDuel() {
     const opp = userById(store, oppId);
     if (!opp || !chosenTest || !chapter) return;
     if (pendingMine >= 3) return;
-    const qs = questionsOfTest(store, chosenTest.id);
+    const qs = await fetchQuestionsForTest(chosenTest.id);
     if (qs.length === 0) { store.toast("That test has no questions yet — pick another."); return; }
     const duelId = await createDuel({
       challengerId: me.id, challengerName: me.displayName,
@@ -362,7 +402,7 @@ export function DuelsPage() {
                 <strong>{d.challengerName} challenged you</strong>
                 <p className="sub">{d.chapterTitle} · Test · {d.challengerName} scored {d.challengerScore} out of {d.challengerTotal} · {Math.max(0, Math.ceil((d.expiresAt - Date.now()) / 86_400_000))} days left</p>
               </div>
-              <button className="btn btn-sm" disabled={!test || questionsOfTest(store, d.testId).length === 0} onClick={() => test && setDuelTest({ test, chapterTitle: d.chapterTitle, duelId: d.id })}>
+              <button className="btn btn-sm" disabled={!test || test.questionCount === 0} onClick={() => test && setDuelTest({ test, chapterTitle: d.chapterTitle, duelId: d.id })}>
                 <Play size={14} /> Take your go
               </button>
             </div>
@@ -401,7 +441,7 @@ export function DuelsPage() {
           {chapter ? (
             <div className="field"><label>Test</label>
               {chapterTests.map((t) => {
-                const realQ = questionsOfTest(store, t.id).length;
+                const realQ = t.questionCount;
                 return (
                   <button key={t.id} className={`pick-card ${testId === t.id ? "selected" : ""}`} style={{ width: "100%", marginBottom: 6 }} onClick={() => setTestId(t.id)}>
                     <div className="t">Test {t.number} {takenIds.has(t.id) ? "" : "(you haven't taken it yet)"}</div>

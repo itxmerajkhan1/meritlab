@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import {
   updateProfileDoc, setUserStatus, deleteUserDoc, saveNotice, deleteNotice,
-  saveWallSettings, seedFirestore, scoreboardFor, attachCh1Questions, attachStarterPackQuestions, attachPhysicsMarathonQuestions, attachMathsBookQuestions, attachEcatPastPapersQuestions, attachAthensPaperQuestions, attachDerivativesSheetQuestions, attachDerivativesSheets2Questions, adminAdd, adminUpdate, adminDelete,
+  saveWallSettings, seedFirestore, scoreboardFor, attachCh1Questions, attachStarterPackQuestions, attachPhysicsMarathonQuestions, attachMathsBookQuestions, attachEcatPastPapersQuestions, attachAthensPaperQuestions, attachDerivativesSheetQuestions, attachDerivativesSheets2Questions, recountTestQuestions, adminAdd, adminUpdate, adminDelete,
   type UserProfile,
 } from "../firebase";
 import { useStore, chaptersOfClass } from "../store";
@@ -342,6 +342,21 @@ function AdminContent() {
     setRepairing(false);
   }
 
+  async function doRecount() {
+    setRepairing(true);
+    setRepairMsg("");
+    try {
+      const r = await recountTestQuestions();
+      const corrected = r.details.filter((d) => d.includes("->")).join(" ");
+      const errs = r.errors.length ? ` Errors: ${r.errors.join(" ")}` : "";
+      setRepairMsg(`Recount: ${r.total} tests checked, ${r.corrected} corrected, ${r.alreadyCorrect} already correct.${corrected ? ` ${corrected}` : ""}${errs}`);
+      store.toast("Test question counts recounted.");
+    } catch (e) {
+      setRepairMsg(e instanceof Error ? `Recount failed: ${e.message}` : "Recount failed.");
+    }
+    setRepairing(false);
+  }
+
   async function doSeed() {
     setSeeding(true);
     setSeedMsg("");
@@ -393,7 +408,7 @@ function AdminContent() {
     <div>
       <div className="admin-panel">
         <h4><Database size={15} style={{ verticalAlign: "-2px" }} /> Seed initial data</h4>
-        <p className="hint">Writes the curriculum (6 classes, 116 chapters, recordings, practice files, tests, the 11 real Ch.1 questions, Starter Pack 1 — 36 MegaLecture MCQs, Physics Marathon — 262 Bilal Zia MCQs, Maths Book — 2,252 solved Hashim Zia MCQs, 7 guilds, 3 Query Board posts) — only into collections that are empty, so it never overwrites anything. “Fix Ch.1 questions” attaches the 11 real Ch.1 questions to both Maths classes’ Ch.1 Test 1 (Aftab + Hashim) and tells you exactly what it did. “Fix starter-pack questions” attaches the 36 pack questions to Maths (Aftab) Ch.19, Physics (Bilal) Ch.26 and English Ch.1 Test 1. “Fix marathon questions” attaches the 262 Physics Marathon questions to Test 1 of each Physics chapter in all three Physics classes. “Fix maths book questions” attaches the 2,252 solved Maths Book questions to Test 1 of each Maths chapter in both Maths classes (Ch.1 goes to a new Test 2, since Test 1 already holds the 11 real Ch.1 questions; Ch.18 Aftab only). “Fix ECAT past-paper questions” attaches 910 real ECAT MCQs — GIKI official sample (19), MegaLecture NET-style (90), NUST recall papers (531), STARS academy tests (182), FAST practice (88) — one labelled test per source per chapter (only the GIKI sample is official; each test is labelled with its source). “Fix Athens paper questions” attaches the 60 Athens Academy ECAT Practice Paper 1 MCQs (30 Maths + 30 Physics, published key) — one labelled test per chapter; Athens material, not MeritLab content. “Fix Derivatives sheet questions” attaches the 139 Derivatives Practice Sheet 07 (MathsFlix) MCQs — 138 into Maths Ch.17 Derivatives + 1 into Ch.15 Conic Section — one labelled test per chapter; MathsFlix material, not MeritLab content (40 published-key answers were corrected by verified re-solving; 4 questions skipped, 3 duplicates excluded). “Fix Derivatives sheets 01/03/04/05/06 questions” attaches the 121 Derivatives Practice Sheets 01, 03, 04, 05, 06 (MathsFlix) MCQs — all into Maths Ch.17 Derivatives, one labelled test per sheet per class; MathsFlix material, not MeritLab content (11 published-key answers corrected by verified re-solving — 10 in Sheet 03, 1 in Sheet 01; 8 questions skipped, 56 duplicates excluded; Sheet 03 was supplied twice and wired once).</p>
+        <p className="hint">Writes the curriculum (6 classes, 116 chapters, recordings, practice files, tests, the 11 real Ch.1 questions, Starter Pack 1 — 36 MegaLecture MCQs, Physics Marathon — 262 Bilal Zia MCQs, Maths Book — 2,252 solved Hashim Zia MCQs, 7 guilds, 3 Query Board posts) — only into collections that are empty, so it never overwrites anything. “Fix Ch.1 questions” attaches the 11 real Ch.1 questions to both Maths classes’ Ch.1 Test 1 (Aftab + Hashim) and tells you exactly what it did. “Fix starter-pack questions” attaches the 36 pack questions to Maths (Aftab) Ch.19, Physics (Bilal) Ch.26 and English Ch.1 Test 1. “Fix marathon questions” attaches the 262 Physics Marathon questions to Test 1 of each Physics chapter in all three Physics classes. “Fix maths book questions” attaches the 2,252 solved Maths Book questions to Test 1 of each Maths chapter in both Maths classes (Ch.1 goes to a new Test 2, since Test 1 already holds the 11 real Ch.1 questions; Ch.18 Aftab only). “Fix ECAT past-paper questions” attaches 910 real ECAT MCQs — GIKI official sample (19), MegaLecture NET-style (90), NUST recall papers (531), STARS academy tests (182), FAST practice (88) — one labelled test per source per chapter (only the GIKI sample is official; each test is labelled with its source). “Fix Athens paper questions” attaches the 60 Athens Academy ECAT Practice Paper 1 MCQs (30 Maths + 30 Physics, published key) — one labelled test per chapter; Athens material, not MeritLab content. “Fix Derivatives sheet questions” attaches the 139 Derivatives Practice Sheet 07 (MathsFlix) MCQs — 138 into Maths Ch.17 Derivatives + 1 into Ch.15 Conic Section — one labelled test per chapter; MathsFlix material, not MeritLab content (40 published-key answers were corrected by verified re-solving; 4 questions skipped, 3 duplicates excluded). “Fix Derivatives sheets 01/03/04/05/06 questions” attaches the 121 Derivatives Practice Sheets 01, 03, 04, 05, 06 (MathsFlix) MCQs — all into Maths Ch.17 Derivatives, one labelled test per sheet per class; MathsFlix material, not MeritLab content (11 published-key answers corrected by verified re-solving — 10 in Sheet 03, 1 in Sheet 01; 8 questions skipped, 56 duplicates excluded; Sheet 03 was supplied twice and wired once). “Recount test questions” is a one-time fix that writes each test’s true attached-question count onto the test doc; run it once after the quota reset, before Seed.</p>
         <button className="btn" disabled={seeding} onClick={() => void doSeed()}>{seeding ? "Seeding…" : "Seed initial data"}</button>
         <button className="btn btn-ghost" disabled={repairing} onClick={() => void doRepairCh1()} style={{ marginLeft: 8 }}>{repairing ? "Repairing…" : "Fix Ch.1 questions (Hashim)"}</button>
         <button className="btn btn-ghost" disabled={repairing} onClick={() => void doRepairPack()} style={{ marginLeft: 8 }}>{repairing ? "Repairing…" : "Fix starter-pack questions"}</button>
@@ -403,6 +418,7 @@ function AdminContent() {
         <button className="btn btn-ghost" disabled={repairing} onClick={() => void doRepairAthens()} style={{ marginLeft: 8 }}>{repairing ? "Repairing…" : "Fix Athens paper questions"}</button>
         <button className="btn btn-ghost" disabled={repairing} onClick={() => void doRepairDerivSheet()} style={{ marginLeft: 8 }}>{repairing ? "Repairing…" : "Fix Derivatives sheet questions"}</button>
         <button className="btn btn-ghost" disabled={repairing} onClick={() => void doRepairDerivSheets2()} style={{ marginLeft: 8 }}>{repairing ? "Repairing…" : "Fix Derivatives sheets 01/03/04/05/06 questions"}</button>
+        <button className="btn btn-ghost" disabled={repairing} onClick={() => void doRecount()} style={{ marginLeft: 8 }}>{repairing ? "Recounting…" : "Recount test questions"}</button>
         {seedMsg ? <p className="sub" style={{ marginTop: 10 }}>{seedMsg}</p> : null}
         {repairMsg ? <p className="sub" style={{ marginTop: 10 }}>{repairMsg}</p> : null}
       </div>

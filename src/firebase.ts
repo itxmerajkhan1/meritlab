@@ -12,6 +12,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  getCountFromServer,
   setDoc,
   updateDoc,
   deleteDoc,
@@ -44,7 +45,6 @@ import {
   recordingTitle,
   recordingDuration,
   practiceFilesFor,
-  AFTAB_QUESTION_COUNTS,
   REAL_CH1_QUESTIONS,
   GUILD_SEEDS,
   QUERY_SEEDS,
@@ -425,11 +425,117 @@ export function useTests(): TestRow[] {
     number: num(d.number), questionCount: num(d.questionCount), minutes: num(d.minutes, 0),
   }));
 }
-export function useQuestions(): QuestionRow[] {
-  return useCollection("questions", (id, d) => ({
+/* ------------------------------------------------------------------ */
+/* Questions - ON-DEMAND only (no global listener)                     */
+/* The questions collection is ~8,000 docs; a global onSnapshot on it  */
+/* re-read the whole collection on every page load and on every Seed   */
+/* write, which exhausted the Spark 50K/day read quota. Questions are  */
+/* now fetched one test at a time (single-field where(testId) query,   */
+/* no composite index needed) and cached in memory for the session.    */
+/* Counts shown anywhere in the UI come from the test doc's stored     */
+/* questionCount (kept true by the attach functions + recount below),  */
+/* never from reading the questions themselves.                        */
+/* ------------------------------------------------------------------ */
+
+const questionsCache = new Map<string, QuestionRow[]>();
+
+function mapQuestion(id: string, d: DocumentData): QuestionRow {
+  return {
     id, testId: str(d.testId), number: num(d.number), text: str(d.text),
     options: arrStr(d.options), answer: num(d.answer),
-  }));
+  };
+}
+
+export async function fetchQuestionsForTest(testId: string): Promise<QuestionRow[]> {
+  const hit = questionsCache.get(testId);
+  if (hit) return hit;
+  const snap = await getDocs(query(collection(db, "questions"), where("testId", "==", testId)));
+  const rows = snap.docs.map((d) => mapQuestion(d.id, d.data())).sort((a, b) => a.number - b.number);
+  if (rows.length > 0) questionsCache.set(testId, rows);
+  return rows;
+}
+
+export async function fetchQuestionsForTests(testIds: string[]): Promise<QuestionRow[]> {
+  const ids = [...new Set(testIds)];
+  const groups = await Promise.all(ids.map((id) => fetchQuestionsForTest(id)));
+  return groups.flat();
+}
+
+export function useTestQuestions(testId: string | null | undefined): { questions: QuestionRow[]; loading: boolean } {
+  const cached = testId ? questionsCache.get(testId) : undefined;
+  // State is keyed by testId and synced during render (not only in the
+  // effect): otherwise the first paint after a testId change would show
+  // the previous test's rows — or the "coming soon" empty state — before
+  // the fetch even starts. loading is true whenever a network fetch is
+  // actually needed, false when cached rows are in hand.
+  const [state, setState] = useState<{ id: string | null | undefined; questions: QuestionRow[]; loading: boolean }>({
+    id: testId, questions: cached ?? [], loading: !!testId && !cached,
+  });
+  if (state.id !== testId) {
+    const hit = testId ? questionsCache.get(testId) : undefined;
+    setState({ id: testId, questions: hit ?? [], loading: !!testId && !hit });
+  }
+  useEffect(() => {
+    if (!testId) return;
+    if (questionsCache.has(testId)) return;
+    let cancelled = false;
+    setState((s) => ({ ...s, loading: true }));
+    fetchQuestionsForTest(testId).then((rows) => {
+      if (cancelled) return;
+      setState({ id: testId, questions: rows, loading: false });
+    }).catch((err) => {
+      if (cancelled) return;
+      console.error("[firestore] fetch questions failed:", testId, err);
+      setState({ id: testId, questions: [], loading: false });
+    });
+    return () => { cancelled = true; };
+  }, [testId]);
+  return { questions: state.questions, loading: state.loading };
+}
+
+export function invalidateQuestionsCache(testId?: string): void {
+  if (testId) questionsCache.delete(testId);
+  else questionsCache.clear();
+}
+
+export type RecountReport = { total: number; corrected: number; alreadyCorrect: number; errors: string[]; details: string[] };
+
+/**
+ * One-time admin recount: writes each test doc's true attached-question
+ * count (via getCountFromServer - an aggregate count costs ~1 read per
+ * 1,000 matched docs, far cheaper than reading the question docs) onto
+ * the test doc as questionCount + minutes. Run once after the quota
+ * reset, before Seed. Never throws for one bad test - errors are
+ * collected and reported. Will fail while reads are still denied; that
+ * is expected, not a bug.
+ */
+export async function recountTestQuestions(): Promise<RecountReport> {
+  const snap = await getDocs(collection(db, "tests"));
+  let corrected = 0;
+  let alreadyCorrect = 0;
+  const errors: string[] = [];
+  const details: string[] = [];
+  for (const t of snap.docs) {
+    const testId = t.id;
+    const d = t.data();
+    try {
+      const counted = (await getCountFromServer(query(collection(db, "questions"), where("testId", "==", testId)))).data().count;
+      const storedCount = num(d.questionCount, 0);
+      const storedMinutes = num(d.minutes, 0);
+      if (counted !== storedCount || counted !== storedMinutes) {
+        await updateDoc(doc(db, "tests", testId), { questionCount: counted, minutes: counted });
+        corrected += 1;
+        details.push(`Test ${testId} (Ch. ${String(d.chapterId ?? "")} Test ${num(d.number, 0)}): ${storedCount} -> ${counted}.`);
+      } else {
+        alreadyCorrect += 1;
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      errors.push(`Test ${testId}: ${msg}`);
+      details.push(`Test ${testId}: failed - ${msg}`);
+    }
+  }
+  return { total: snap.size, corrected, alreadyCorrect, errors, details };
 }
 export function useResults(): TestResult[] {
   return useCollection("testResults", (id, d) => ({
@@ -692,6 +798,7 @@ export async function attachCh1Questions(): Promise<Ch1AttachReport[]> {
         await addDoc(collection(db, "questions"), { testId, number: i + 1, text: q.text, options: q.options, answer: q.answer });
       }
       await updateDoc(doc(db, "tests", testId), { questionCount: REAL_CH1_QUESTIONS.length, minutes: REAL_CH1_QUESTIONS.length });
+      invalidateQuestionsCache(testId);
       out.push({ chapterId, status: "attached", count: REAL_CH1_QUESTIONS.length, detail: `${label}: attached ${REAL_CH1_QUESTIONS.length} questions.` });
     } catch (e) {
       out.push({ chapterId, status: "error", count: 0, detail: `${label}: failed — ${e instanceof Error ? e.message : String(e)}` });
@@ -729,6 +836,7 @@ export async function attachStarterPackQuestions(): Promise<Ch1AttachReport[]> {
         await addDoc(collection(db, "questions"), { testId, number: i + 1, text: q.text, options: q.options, answer: q.answer });
       }
       await updateDoc(doc(db, "tests", testId), { questionCount: target.questions.length, minutes: target.questions.length });
+      invalidateQuestionsCache(testId);
       out.push({ chapterId: target.chapterId, status: "attached", count: target.questions.length, detail: `${target.label}: attached ${target.questions.length} questions.` });
     } catch (e) {
       out.push({ chapterId: target.chapterId, status: "error", count: 0, detail: `${target.label}: failed — ${e instanceof Error ? e.message : String(e)}` });
@@ -774,6 +882,7 @@ export async function attachPhysicsMarathonQuestions(): Promise<Ch1AttachReport[
           await addDoc(collection(db, "questions"), { testId, number: i + 1, text: q.text, options: q.options, answer: q.answer });
         }
         await updateDoc(doc(db, "tests", testId), { questionCount: group.questions.length, minutes: group.questions.length });
+        invalidateQuestionsCache(testId);
         out.push({ chapterId, status: "attached", count: group.questions.length, detail: `${label}: attached ${group.questions.length} questions.` });
       } catch (e) {
         out.push({ chapterId, status: "error", count: 0, detail: `${label}: failed — ${e instanceof Error ? e.message : String(e)}` });
@@ -830,6 +939,7 @@ export async function attachMathsBookQuestions(): Promise<Ch1AttachReport[]> {
           await addDoc(collection(db, "questions"), { testId, number: i + 1, text: q.text, options: q.options, answer: q.answer });
         }
         await updateDoc(doc(db, "tests", testId), { questionCount: group.questions.length, minutes: group.questions.length });
+        invalidateQuestionsCache(testId);
         out.push({ chapterId, status: "attached", count: group.questions.length, detail: `${label}: Test ${targetNumber} attached ${group.questions.length} questions.` });
       } catch (e) {
         out.push({ chapterId, status: "error", count: 0, detail: `${label}: failed — ${e instanceof Error ? e.message : String(e)}` });
@@ -894,6 +1004,7 @@ export async function attachEcatPastPapersQuestions(): Promise<Ch1AttachReport[]
           await addDoc(collection(db, "questions"), { testId, number: i + 1, text: q.text, options: q.options, answer: q.answer });
         }
         await updateDoc(doc(db, "tests", testId), { questionCount: group.questions.length, minutes: group.questions.length });
+        invalidateQuestionsCache(testId);
         out.push({ chapterId, status: "attached", count: group.questions.length, detail: `${label}: Test ${testNumber} attached ${group.questions.length} questions.` });
       } catch (e) {
         out.push({ chapterId, status: "error", count: 0, detail: `${label}: failed — ${e instanceof Error ? e.message : String(e)}` });
@@ -943,6 +1054,7 @@ export async function attachAthensPaperQuestions(): Promise<Ch1AttachReport[]> {
           await addDoc(collection(db, "questions"), { testId, number: i + 1, text: q.text, options: q.options, answer: q.answer });
         }
         await updateDoc(doc(db, "tests", testId), { questionCount: group.questions.length, minutes: group.questions.length });
+        invalidateQuestionsCache(testId);
         out.push({ chapterId, status: "attached", count: group.questions.length, detail: `${label}: Test ${testNumber} attached ${group.questions.length} questions.` });
       } catch (e) {
         out.push({ chapterId, status: "error", count: 0, detail: `${label}: failed — ${e instanceof Error ? e.message : String(e)}` });
@@ -1000,6 +1112,7 @@ async function attachDerivativesSheetGroups(groups: DerivativesSheetGroup[]): Pr
           await addDoc(collection(db, "questions"), { testId, number: i + 1, text: q.text, options: q.options, answer: q.answer });
         }
         await updateDoc(doc(db, "tests", testId), { questionCount: group.questions.length, minutes: group.questions.length });
+        invalidateQuestionsCache(testId);
         out.push({ chapterId, status: "attached", count: group.questions.length, detail: `${label}: Test ${testNumber} attached ${group.questions.length} questions.` });
       } catch (e) {
         out.push({ chapterId, status: "error", count: 0, detail: `${label}: failed — ${e instanceof Error ? e.message : String(e)}` });
@@ -1082,10 +1195,13 @@ export async function seedFirestore(): Promise<SeedReport> {
         if (testsEmpty) {
           const testCount = cls.id === "maths-aftab" && n === 4 ? 5 : 1;
           for (let t = 1; t <= testCount; t++) {
-            const qc = cls.id === "maths-aftab" ? AFTAB_QUESTION_COUNTS[n - 1] : 0;
+            // New tests start at 0/0: the stale AFTAB placeholder counts
+            // used to lie here (e.g. Maths Aftab Ch.4 Tests 2-5 stored
+            // 25 but held 0 real questions). Attach functions set the
+            // true count when they attach; recount fixes live data.
             await addDoc(collection(db, "tests"), {
               chapterId, classId: cls.id, subjectId: cls.subjectId,
-              number: t, questionCount: qc, minutes: qc,
+              number: t, questionCount: 0, minutes: 0,
             });
             report.tests += 1;
           }
