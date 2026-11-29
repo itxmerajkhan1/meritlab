@@ -1,18 +1,18 @@
 // Home + Courses + chapter detail + lecture player.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   Flame, Trophy, Swords, Play, Megaphone, ChevronRight, BookOpen,
-  FileText, Video, ArrowLeft, ArrowRight, Upload, Clock, Search,
-  MessageSquare, Sigma, Atom, CircleHelp,
+  FileText, Video, ArrowLeft, ArrowRight, Upload, MessageSquare, Sigma, Atom, CircleHelp,
+  CheckCircle2, ExternalLink,
 } from "lucide-react";
 import {
   greeting, firstName, scoreboardFor, timeAgo, drivePreview,
   adminAdd, adminUpdate,
   type RecordingRow,
 } from "../firebase";
-import { useStore, chaptersOfClass, recordingsOfChapter, filesOfChapter, testsOfChapter, classOf, chapterOf } from "../store";
+import { useStore, chaptersOfClass, recordingsOfChapter, filesOfChapter, testsOfChapter, classOf, chapterOf, type Store } from "../store";
 import { Avatar, Chip, EmptyState, Modal, Ring, SubjectIcon } from "../ui";
 
 // Real outline subject icon (Lucide) for the blue class cards.
@@ -20,6 +20,54 @@ function subjectIconEl(subjectId: string, size = 24) {
   if (subjectId === "physics") return <Atom size={size} />;
   if (subjectId === "english") return <BookOpen size={size} />;
   return <Sigma size={size} />;
+}
+
+// Subject colour as a hex value (same map as SubjectIcon in ui.tsx).
+// The real site tints per-subject chrome with it: the class progress bar,
+// the chapter number circles and the lecture number squares.
+function subjectHex(color: string): string {
+  if (color === "red") return "#e5484d";
+  if (color === "yellow") return "#f2c200";
+  if (color === "grey") return "#64748b";
+  return "#2f7bff";
+}
+function subjectFg(color: string): string {
+  return color === "yellow" ? "#1a1a1a" : "#fff";
+}
+
+// Class avatar initials from the class name's first two words — this is
+// exactly how the real site renders a class with no teacher photo
+// ("Crash Course by Sir Rashid" -> "CC"). We never fetch teacher photos
+// from the real site, so every class gets its initials circle.
+function classInitials(name: string): string {
+  const words = name.split(/\s+/).filter(Boolean);
+  return (words[0]?.[0] ?? "") + (words[1]?.[0] ?? "");
+}
+
+// HONEST COMPLETION RULE: a chapter counts as Completed only when the
+// signed-in student has a real, non-practice test result for it
+// (testResults in Firestore). Nothing is ever hardcoded to Completed
+// or 100% — the class "N of N chapters done" bar is the count of
+// chapters where this holds, over the class's real chapter total.
+function chapterCompleted(store: Store, chapterId: string): boolean {
+  return store.results.some((x) => x.userId === store.profile.id && x.chapterId === chapterId && !x.practice);
+}
+
+// Mini YouTube-style badge (red rounded square, white play triangle) for
+// the red "Watch" link under each lecture — the real site links out to
+// YouTube there. (This lucide version exports no Youtube icon.)
+function YouTubeBadge() {
+  return (
+    <span style={{ display: "inline-grid", placeItems: "center", width: 16, height: 16, borderRadius: 4, background: "#e5484d", color: "#fff", flex: "0 0 auto" }}>
+      <Play size={9} fill="#fff" />
+    </span>
+  );
+}
+
+// "added 23 Oct" line under a lecture: seed labels look like "new 27 Oct".
+function addedText(label: string): string {
+  const d = label.replace(/^new\s*/, "").trim();
+  return d ? `added ${d}` : "";
 }
 
 // Robust YouTube ID extraction, local to the player. (The shared
@@ -249,9 +297,7 @@ export function CoursesPage() {
   const store = useStore();
   const chapterParam = store.params.chapter;
   const playParam = store.params.play;
-  const subjectParam = store.params.subject;
-  const [subjectFilter, setSubjectFilter] = useState(subjectParam ?? "all");
-  const [classId, setClassId] = useState<string | null>(null);
+  const classParam = store.params.class;
 
   // Deep link: open a chapter directly.
   if (chapterParam) {
@@ -262,53 +308,49 @@ export function CoursesPage() {
     const rec = store.recordings.find((r) => r.id === playParam);
     if (rec) return <ChapterDetail chapterId={rec.chapterId} onBack={() => store.go("courses")} playRecId={rec.id} />;
   }
-  if (classId) {
-    const cls = classOf(store, classId);
-    if (cls) return <ClassDetail clsId={cls.id} onBack={() => setClassId(null)} onOpenChapter={(cid) => store.go("courses", { chapter: cid })} />;
+  if (classParam) {
+    const cls = classOf(store, classParam);
+    if (cls) return <ClassDetail clsId={cls.id} onBack={() => store.go("courses")} onOpenChapter={(cid) => store.go("courses", { chapter: cid })} />;
   }
 
-  const subjects = store.subjects;
+  // Real site: one card per subject, each listing its classes with a
+  // teacher avatar + chevron. Subjects with no classes yet (General
+  // Maths) have no card here — the real site shows only the three
+  // subjects that have classes; the empty one still shows on Home.
+  const subjects = store.subjects.filter((s) => store.classes.some((c) => c.subjectId === s.id));
   return (
     <div className="page">
       <div className="page-head">
         <h1>Courses</h1>
         <p className="sub">Pick a subject to find its classes, chapters, recordings and practice material.</p>
       </div>
-      <div className="tabs" style={{ marginBottom: 18 }}>
-        <button className={`tab ${subjectFilter === "all" ? "active" : ""}`} onClick={() => setSubjectFilter("all")}>All subjects</button>
-        {subjects.map((s) => (
-          <button key={s.id} className={`tab ${subjectFilter === s.id ? "active" : ""}`} onClick={() => setSubjectFilter(s.id)}>{s.name}</button>
-        ))}
-      </div>
-      {subjects.filter((s) => subjectFilter === "all" || subjectFilter === s.id).map((s) => {
-        const cls = store.classes.filter((c) => c.subjectId === s.id);
-        const chCount = store.chapters.filter((c) => c.subjectId === s.id).length;
-        const recCount = store.recordings.filter((r) => store.chapters.find((c) => c.id === r.chapterId)?.subjectId === s.id).length;
-        return (
-          <div key={s.id} style={{ marginBottom: 26 }}>
-            <div className="section-head">
-              <h2 style={{ display: "flex", gap: 10, alignItems: "center" }}><SubjectIcon icon={s.icon} color={s.color} size={20} /> {s.name}</h2>
-              <p>{cls.length} {cls.length === 1 ? "class" : "classes"} · {chCount} chapters · {recCount} recordings</p>
-            </div>
-            {cls.length === 0 ? (
-              <div className="card"><EmptyState icon={<BookOpen size={26} />} title={`No ${s.name} classes yet`} sub="The academy hasn't added a class for this subject yet." /></div>
-            ) : cls.map((c) => {
-              const chs = chaptersOfClass(store, c.id);
-              const recs = store.recordings.filter((r) => r.classId === c.id).length;
-              return (
-                <div key={c.id} className="card class-row" onClick={() => setClassId(c.id)}>
-                  <SubjectIcon icon={s.icon} color={s.color} size={20} />
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <strong>{c.name}</strong>
-                    <p className="sub">{s.name} · {chs.length} chapters · {recs} recordings · {c.addedLabel}</p>
-                  </div>
-                  <ChevronRight size={18} color="var(--muted)" />
+      <div className="subject-cards">
+        {subjects.map((s) => {
+          const cls = store.classes.filter((c) => c.subjectId === s.id);
+          const chCount = store.chapters.filter((c) => c.subjectId === s.id).length;
+          const recCount = store.recordings.filter((r) => store.chapters.find((c) => c.id === r.chapterId)?.subjectId === s.id).length;
+          return (
+            <div key={s.id} className="subject-card">
+              <div className="subject-card-head">
+                <SubjectIcon icon={s.icon} color={s.color} size={20} />
+                <div>
+                  <div className="sc-name">{s.name}</div>
+                  <div className="sc-meta">{cls.length} {cls.length === 1 ? "class" : "classes"} · {chCount} chapters · {recCount} recordings</div>
                 </div>
-              );
-            })}
-          </div>
-        );
-      })}
+              </div>
+              {cls.map((c) => (
+                <button key={c.id} className="subject-class-row" onClick={() => store.go("courses", { class: c.id })}>
+                  <span className="class-avatar" style={{ width: 30, height: 30, background: subjectHex(s.color), color: subjectFg(s.color), fontSize: 11 }}>
+                    {classInitials(c.name)}
+                  </span>
+                  <span className="sc-label">{c.name}</span>
+                  <ChevronRight size={16} className="chev" />
+                </button>
+              ))}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -317,30 +359,55 @@ function ClassDetail(props: { clsId: string; onBack: () => void; onOpenChapter: 
   const store = useStore();
   const cls = classOf(store, props.clsId);
   const chs = chaptersOfClass(store, props.clsId);
+  // Progress bar grows from 0 on mount (real site's bar fills in).
+  const [barOn, setBarOn] = useState(false);
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => setBarOn(true));
+    return () => cancelAnimationFrame(raf);
+  }, []);
   if (!cls) return null;
   const subject = store.subjects.find((s) => s.id === cls.subjectId);
   const recs = store.recordings.filter((r) => r.classId === cls.id).length;
+  const hex = subjectHex(subject?.color ?? "blue");
+  // Honest progress: chapters the student actually completed (see
+  // chapterCompleted) over the class's real chapter total.
+  const doneCount = chs.filter((ch) => chapterCompleted(store, ch.id)).length;
+  const pct = chs.length ? Math.round((doneCount / chs.length) * 100) : 0;
   return (
     <div className="page">
-      <button className="link-btn" onClick={props.onBack} style={{ display: "flex", gap: 6, alignItems: "center", margin: "14px 0" }}><ArrowLeft size={15} /> All courses</button>
-      <div className="page-head">
-        <h1>{cls.name}</h1>
-        <p className="sub">{subject?.name} · {chs.length} chapters · {recs} recordings · {cls.addedLabel}</p>
+      <div className="crumb">
+        <button onClick={props.onBack}>Courses</button>
+        <span className="sep">›</span>
+        <span className="here">{subject?.name ?? ""}</span>
       </div>
+      <div className="class-hero">
+        <span className="class-avatar" style={{ width: 64, height: 64, background: hex, color: subjectFg(subject?.color ?? "blue"), fontSize: 22 }}>
+          {classInitials(cls.name)}
+        </span>
+        <div style={{ flex: 1, minWidth: 220 }}>
+          <div className="ch-eyebrow">{subject?.name ?? ""}</div>
+          <h1>{cls.name}</h1>
+          <div className="ch-sub">{chs.length} chapters · {recs} recordings</div>
+        </div>
+        <div className="ch-progress">
+          <div className="row"><span>{doneCount} of {chs.length} chapters done</span><strong>{pct}%</strong></div>
+          <div className="progress"><div className="progress-fill" style={{ width: barOn ? `${pct}%` : "0%", background: hex }} /></div>
+        </div>
+      </div>
+      <div className="section-head"><h2>Chapters</h2></div>
       <div className="card" style={{ padding: "6px 0" }}>
         {chs.map((ch) => {
           const r = recordingsOfChapter(store, ch.id);
           const f = filesOfChapter(store, ch.id);
-          const done = store.results.some((x) => x.userId === store.profile.id && x.chapterId === ch.id && !x.practice);
+          const done = chapterCompleted(store, ch.id);
           return (
             <div className="chapter-row" key={ch.id} onClick={() => props.onOpenChapter(ch.id)}>
-              <span className="chapter-num">{ch.number}</span>
+              <span className="chapter-num" style={{ background: hex, color: subjectFg(subject?.color ?? "blue") }}>{ch.number}</span>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <strong style={{ fontSize: 14 }}>{ch.title}</strong>
+                <strong style={{ fontSize: 14 }}>{ch.title} {done ? <span className="chip chip-green" style={{ marginLeft: 6, verticalAlign: "1px" }}><CheckCircle2 size={11} /> Completed</span> : null}</strong>
                 <p className="sub">{r.length} recording{r.length === 1 ? "" : "s"} · {f.length} practice file{f.length === 1 ? "" : "s"}</p>
               </div>
-              {done ? <Chip tone="green">Completed</Chip> : null}
-              <ChevronRight size={16} color="var(--muted)" />
+              <ChevronRight size={16} color="var(--muted)" className="chev" />
             </div>
           );
         })}
@@ -372,16 +439,28 @@ export function ChapterDetail(props: { chapterId: string; onBack: () => void; pl
   const [uploadUrl, setUploadUrl] = useState("");
   const [uploadDur, setUploadDur] = useState("");
   const [saving, setSaving] = useState(false);
-  const [search, setSearch] = useState("");
+  // Sliding tab indicator: measures the active pill and glides to it.
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const [indicator, setIndicator] = useState({ left: 0, width: 0 });
+  useEffect(() => {
+    const measure = () => {
+      const el = tabRefs.current[tab === "rec" ? 0 : 1];
+      if (el) setIndicator({ left: el.offsetLeft, width: el.offsetWidth });
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [tab]);
   if (!ch) return null;
   const cls = classOf(store, ch.classId);
-  const recs = recordingsOfChapter(store, ch.id).filter((r) => r.title.toLowerCase().includes(search.toLowerCase()));
+  const recs = recordingsOfChapter(store, ch.id);
   const files = filesOfChapter(store, ch.id);
   const siblings = chaptersOfClass(store, ch.classId);
   const prev = siblings.find((s) => s.number === ch.number - 1);
   const next = siblings.find((s) => s.number === ch.number + 1);
-  const done = store.results.some((x) => x.userId === store.profile.id && x.chapterId === ch.id && !x.practice);
+  const done = chapterCompleted(store, ch.id);
   const subject = store.subjects.find((s) => s.id === ch.subjectId);
+  const hex = subjectHex(subject?.color ?? "blue");
   // Embed sources, resolved once per render (local YouTube parser
   // handles /live/, /shorts/ etc.; Drive preview path unchanged).
   const ytEmbed = playing?.url ? youtubeEmbedLocal(playing.url) : null;
@@ -411,75 +490,105 @@ export function ChapterDetail(props: { chapterId: string; onBack: () => void; pl
 
   return (
     <div className="page">
-      <button className="link-btn" onClick={props.onBack} style={{ display: "flex", gap: 6, alignItems: "center", margin: "14px 0" }}><ArrowLeft size={15} /> Back to {cls?.name ?? "courses"}</button>
-      <div className="page-head">
-        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-          <h1>Chapter {ch.number} · {ch.title}</h1>
-          {done ? <Chip tone="green">Completed</Chip> : null}
+      <div className="crumb">
+        <button onClick={() => store.go("courses")}>Courses</button>
+        <span className="sep">›</span>
+        <button onClick={() => store.go("courses", { class: cls?.id ?? "" })}>{subject?.name ?? ""}</button>
+        <span className="sep">›</span>
+        <span className="here">{cls?.name ?? ""}</span>
+      </div>
+      <div className="chapter-hero">
+        <div className="ch-eyebrow">
+          Chapter {ch.number}
+          {done ? <span className="chip chip-green"><CheckCircle2 size={11} /> Completed</span> : null}
         </div>
-        <p className="sub">{cls?.name} · {subject?.name}</p>
+        <h1>{ch.title}</h1>
+        <div className="ch-sub">{cls?.name} · {subject?.name}</div>
       </div>
-      <div className="tabs" style={{ marginBottom: 16 }}>
-        <button className={`tab ${tab === "rec" ? "active" : ""}`} onClick={() => setTab("rec")}>Recordings {recordingsOfChapter(store, ch.id).length}</button>
-        <button className={`tab ${tab === "practice" ? "active" : ""}`} onClick={() => setTab("practice")}>Practice {files.length}</button>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginTop: 18 }}>
+        <div className="seg-tabs">
+          <span className="seg-indicator" style={{ transform: `translateX(${indicator.left}px)`, width: indicator.width, transition: indicator.width === 0 ? "none" : undefined }} />
+          <button ref={(el) => { tabRefs.current[0] = el; }} className={`seg-tab ${tab === "rec" ? "active" : ""}`} onClick={() => setTab("rec")}><Video size={15} /> Recordings <span className="cnt">{recordingsOfChapter(store, ch.id).length}</span></button>
+          <button ref={(el) => { tabRefs.current[1] = el; }} className={`seg-tab ${tab === "practice" ? "active" : ""}`} onClick={() => setTab("practice")}><FileText size={15} /> Practice <span className="cnt">{files.length}</span></button>
+        </div>
+        {store.isAdmin ? (
+          <button className="btn btn-ghost btn-sm" onClick={() => {
+            const n = recordingsOfChapter(store, ch.id).length + 1;
+            setUploadFor({ id: `new-${Date.now()}`, classId: ch.classId, chapterId: ch.id, number: n, title: `Lecture ${n}`, duration: "", url: null, teacher: cls?.teacher ?? "", addedLabel: "new" });
+            setUploadUrl(""); setUploadDur("");
+          }}>
+            <Upload size={14} /> Upload lecture
+          </button>
+        ) : null}
       </div>
-      {tab === "rec" ? (
-        <div>
-          <div className="search-pill" style={{ maxWidth: 360, marginBottom: 12 }}>
-            <Search size={16} /><input placeholder="Search recordings..." value={search} onChange={(e) => setSearch(e.target.value)} />
-          </div>
-          {store.isAdmin ? (
-            <button className="btn btn-ghost btn-sm" style={{ marginBottom: 12 }} onClick={() => {
-              const n = recordingsOfChapter(store, ch.id).length + 1;
-              setUploadFor({ id: `new-${Date.now()}`, classId: ch.classId, chapterId: ch.id, number: n, title: `Lecture ${n}`, duration: "", url: null, teacher: cls?.teacher ?? "", addedLabel: "new" });
-              setUploadUrl(""); setUploadDur("");
-            }}>
-              <Upload size={14} /> Upload lecture
-            </button>
-          ) : null}
-          {recs.length === 0 ? (
+      <div key={tab} className="tab-fade">
+        {tab === "rec" ? (
+          recs.length === 0 ? (
             <div className="card"><EmptyState icon={<Video size={26} />} title="No recordings yet" sub="The admin hasn't uploaded a lecture for this chapter yet." /></div>
-          ) : recs.map((r) => (
-            <div key={r.id} className="card rec-card" style={{ marginBottom: 10 }}>
-              <span className="rec-num">{String(r.number).padStart(2, "0")}</span>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <strong>{r.title}</strong>
-                <p className="sub">{cls?.name} · added {r.addedLabel}</p>
-                <p className="sub" style={{ marginTop: 2 }}>{r.url ? "Lecture uploaded" : "Not uploaded yet"}</p>
-              </div>
-              <span className="chip chip-grey"><Clock size={12} /> {r.duration}</span>
-              {store.isAdmin ? (
-                <button className="btn btn-ghost btn-sm" onClick={() => { setUploadFor(r); setUploadUrl(r.url ?? ""); setUploadDur(r.duration); }}>
-                  <Upload size={14} /> {r.url ? "Edit link" : "Upload lecture"}
-                </button>
-              ) : null}
-              <button className="btn btn-sm" onClick={() => openLecture(r)}><Play size={14} /> Watch</button>
+          ) : (
+            <div className="lec-grid">
+              {recs.map((r) => (
+                <div key={r.id} className="lec-card" onClick={() => openLecture(r)}>
+                  <div className="lec-top">
+                    <span className="lec-num" style={{ background: hex, color: subjectFg(subject?.color ?? "blue") }}>{r.number}</span>
+                    <span style={{ display: "flex", gap: 6 }}>
+                      {store.isAdmin ? (
+                        <button className="lec-watch" onClick={(e) => { e.stopPropagation(); setUploadFor(r); setUploadUrl(r.url ?? ""); setUploadDur(r.duration); }}>
+                          <Upload size={12} /> {r.url ? "Edit link" : "Upload"}
+                        </button>
+                      ) : null}
+                      <button className="lec-watch" onClick={(e) => { e.stopPropagation(); openLecture(r); }}><Play size={12} /> Watch</button>
+                    </span>
+                  </div>
+                  <h3>{r.title}</h3>
+                  <div className="lec-sub">{cls?.name}{addedText(r.addedLabel) ? ` · ${addedText(r.addedLabel)}` : ""}</div>
+                  {r.url ? (
+                    <a className="lec-yt" href={r.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
+                      <YouTubeBadge /> Watch <ExternalLink size={12} />
+                    </a>
+                  ) : (
+                    <span className="lec-yt muted">Not uploaded yet</span>
+                  )}
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-      ) : (
-        <div className="card" style={{ padding: "6px 0" }}>
-          {files.length === 0 ? (
-            <EmptyState icon={<FileText size={26} />} title="No practice files yet" sub="Practice sheets and solution videos will appear here once the admin adds them." />
-          ) : files.map((f) => (
-            <div className="practice-row" key={f.id}>
-              {f.kind === "video" ? <Video size={18} color="var(--accent-2)" /> : <FileText size={18} color="#f87171" />}
-              <div style={{ flex: 1 }}>
-                <strong style={{ fontSize: 14 }}>{f.title}</strong>
-                <p className="sub">{f.kind === "video" ? "Video" : "PDF"} · {f.url ? "Available" : "Not uploaded yet"}</p>
+          )
+        ) : (
+          <div className="card" style={{ padding: "6px 0" }}>
+            {files.length === 0 ? (
+              <EmptyState icon={<FileText size={26} />} title="No practice files yet" sub="Practice sheets and solution videos will appear here once the admin adds them." />
+            ) : files.map((f) => (
+              <div className="practice-row" key={f.id}>
+                <span className="file-ic" style={{ background: f.kind === "video" ? "#e5484d" : "#2f7bff" }}>
+                  {f.kind === "video" ? <Video size={18} /> : <FileText size={18} />}
+                </span>
+                <div style={{ flex: 1 }}>
+                  <strong style={{ fontSize: 14 }}>{f.title}</strong>
+                  <p className="sub">{f.kind === "video" ? "Video" : "PDF"}</p>
+                </div>
+                {f.url ? (
+                  <a className="file-link" href={f.url} target="_blank" rel="noreferrer">{f.kind === "video" ? "Watch" : "Open"} <ExternalLink size={12} /></a>
+                ) : (
+                  <span className="chip chip-grey">Not uploaded yet</span>
+                )}
               </div>
-              {f.url ? (
-                <a className="btn btn-ghost btn-sm" href={f.url} target="_blank" rel="noreferrer">{f.kind === "video" ? "Watch" : "Open"}</a>
-              ) : (
-                <span className="chip chip-grey">Not uploaded yet</span>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-      <div style={{ display: "flex", justifyContent: "space-between", marginTop: 22, flexWrap: "wrap", gap: 10 }}>
-        {prev ? <button className="btn btn-ghost btn-sm" onClick={() => store.go("courses", { chapter: prev.id })}><ArrowLeft size={14} /> Previous chapter: {prev.number}. {prev.title}</button> : <span />}
-        {next ? <button className="btn btn-ghost btn-sm" onClick={() => store.go("courses", { chapter: next.id })}>Next chapter: {next.number}. {next.title} <ArrowRight size={14} /></button> : <span />}
+            ))}
+          </div>
+        )}
+      </div>
+      <div style={{ marginTop: 10 }}>
+        {prev ? (
+          <button className="next-card" onClick={() => store.go("courses", { chapter: prev.id })}>
+            <ArrowLeft size={18} className="chev-l" />
+            <div><div className="nc-eyebrow">Previous chapter</div><div className="nc-title">{prev.number}. {prev.title}</div></div>
+          </button>
+        ) : null}
+        {next ? (
+          <button className="next-card" onClick={() => store.go("courses", { chapter: next.id })}>
+            <div><div className="nc-eyebrow">Next chapter</div><div className="nc-title">{next.number}. {next.title}</div></div>
+            <ChevronRight size={18} className="chev" />
+          </button>
+        ) : null}
       </div>
 
       {playing ? createPortal(

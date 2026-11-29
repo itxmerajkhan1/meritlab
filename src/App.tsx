@@ -256,20 +256,25 @@ function AuthedApp(props: { uid: string; isAdmin: boolean; email: string }) {
 
         <main className="main">
           <TopBar onSignOut={() => void fbSignOut()} theme={theme} onToggleTheme={() => setThemePref(theme === "dark" ? "light" : "dark")} />
-          {page === "home" ? <HomePage /> : null}
-          {page === "courses" ? <CoursesPage /> : null}
-          {page === "practice" ? <PracticePage /> : null}
-          {page === "leaderboard" ? <LeaderboardPage /> : null}
-          {page === "duels" ? <DuelsPage /> : null}
-          {page === "tug" ? <TugPage /> : null}
-          {page === "online" ? <OnlinePage /> : null}
-          {page === "query" ? <QueryPage /> : null}
-          {page === "notices" ? <NoticesPage /> : null}
-          {page === "profile" ? <ProfilePage theme={theme} onTheme={(t) => {
-            setThemePref(t);
-            void updateProfileDoc(profile.id, { theme: t });
-          }} /> : null}
-          {page === "admin" ? <AdminPage /> : null}
+          {/* Page-enter animation (real site: new page fades up on every
+              navigation). The key remounts the page per navigation so the
+              animation replays; CreditFooter stays outside it. */}
+          <div className="page-enter" key={`${page}:${JSON.stringify(params)}`}>
+            {page === "home" ? <HomePage /> : null}
+            {page === "courses" ? <CoursesPage /> : null}
+            {page === "practice" ? <PracticePage /> : null}
+            {page === "leaderboard" ? <LeaderboardPage /> : null}
+            {page === "duels" ? <DuelsPage /> : null}
+            {page === "tug" ? <TugPage /> : null}
+            {page === "online" ? <OnlinePage /> : null}
+            {page === "query" ? <QueryPage /> : null}
+            {page === "notices" ? <NoticesPage /> : null}
+            {page === "profile" ? <ProfilePage theme={theme} onTheme={(t) => {
+              setThemePref(t);
+              void updateProfileDoc(profile.id, { theme: t });
+            }} /> : null}
+            {page === "admin" ? <AdminPage /> : null}
+          </div>
           <CreditFooter />
         </main>
       </div>
@@ -295,6 +300,32 @@ function TopBar(props: { onSignOut: () => void; theme: "light" | "dark"; onToggl
   const store = useStore();
   const [q, setQ] = useState("");
   const [focused, setFocused] = useState(false);
+  // Real site: once you scroll a class/chapter page, the search pill
+  // swaps to the current page title (video frames 009/023/053).
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 120);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+  const detailTitle = useMemo(() => {
+    if (store.page !== "courses") return null;
+    if (store.params.chapter) {
+      const ch = store.chapters.find((c) => c.id === store.params.chapter);
+      return ch ? ch.title : null;
+    }
+    if (store.params.play) {
+      const rec = store.recordings.find((r) => r.id === store.params.play);
+      const ch = rec ? store.chapters.find((c) => c.id === rec.chapterId) : undefined;
+      return ch ? ch.title : null;
+    }
+    if (store.params.class) {
+      const cls = store.classes.find((c) => c.id === store.params.class);
+      return cls ? cls.name : null;
+    }
+    return null;
+  }, [store.page, store.params, store.chapters, store.recordings, store.classes]);
   const results = useMemo(() => {
     if (q.trim().length < 2) return [];
     const needle = q.toLowerCase();
@@ -317,22 +348,28 @@ function TopBar(props: { onSignOut: () => void; theme: "light" | "dark"; onToggl
   return (
     <div className="topbar">
       <div className="search-pill" style={{ position: "relative" }}>
-        <Search size={16} />
-        <input id="top-search" placeholder="Search chapters, teachers... Ctrl K" value={q}
-          onChange={(e) => setQ(e.target.value)} onFocus={() => setFocused(true)} onBlur={() => setTimeout(() => setFocused(false), 150)} />
-        <kbd>Ctrl K</kbd>
-        {focused && results.length > 0 ? (
-          <div className="search-results">
-            {results.map((c) => {
-              const cls = store.classes.find((x) => x.id === c.classId);
-              return (
-                <button key={c.id} onClick={() => { setQ(""); store.go("courses", { chapter: c.id }); }}>
-                  Ch. {c.number} — {c.title} · {cls?.teacher ?? ""}
-                </button>
-              );
-            })}
-          </div>
-        ) : null}
+        {scrolled && detailTitle && !q ? (
+          <span className="topbar-title"><Search size={16} /> {detailTitle}</span>
+        ) : (
+          <>
+            <Search size={16} />
+            <input id="top-search" placeholder="Search chapters, teachers... Ctrl K" value={q}
+              onChange={(e) => setQ(e.target.value)} onFocus={() => setFocused(true)} onBlur={() => setTimeout(() => setFocused(false), 150)} />
+            <kbd>Ctrl K</kbd>
+            {focused && results.length > 0 ? (
+              <div className="search-results">
+                {results.map((c) => {
+                  const cls = store.classes.find((x) => x.id === c.classId);
+                  return (
+                    <button key={c.id} onClick={() => { setQ(""); store.go("courses", { chapter: c.id }); }}>
+                      Ch. {c.number} — {c.title} · {cls?.teacher ?? ""}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+          </>
+        )}
       </div>
       <div className="top-right">
         <span className="streak-pill"><Flame size={16} /> {store.profile.streak}</span>

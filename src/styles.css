@@ -401,6 +401,115 @@ body.theater .sidebar { display: none; }
 .search-results { position: absolute; top: 110%; left: 0; right: 0; background: var(--card); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); z-index: 30; overflow: hidden; }
 .search-results button { display: block; width: 100%; text-align: left; padding: 10px 14px; background: none; border: 0; color: var(--text); font-size: 13px; }
 .search-results button:hover { background: var(--card-2); }
+/* ---------- courses (real-site rebuild, video fc9ddb6f) ---------- */
+/* Page-enter: every navigation fades the new page in from just below
+   (opacity 0 -> 1, translateY 14px -> 0, ~380ms ease-out). The video
+   shows the outgoing page gone and the incoming one fading up — frames
+   019/027/035/051/057. The wrapper in App.tsx remounts on navigation
+   (key = page + params) so the animation replays per navigation. */
+.page-enter { animation: page-in 380ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes page-in { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
+/* Breadcrumb above the header cards (real site: "Courses › Physics ›
+   Crash Course by Sir Rashid"). */
+.crumb { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--muted); font-size: 14px; margin: 16px 0 14px; }
+.crumb button { background: none; border: 0; padding: 0; color: var(--muted); font-size: 14px; font-weight: 500; }
+.crumb button:hover { color: var(--text); }
+.crumb .sep { opacity: 0.6; }
+.crumb .here { color: var(--text); font-weight: 600; }
+/* Subject cards: one dark card per subject, 3 across on desktop. */
+.subject-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+.subject-card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 20px; transition: border-color 180ms ease; }
+.subject-card:hover { border-color: rgba(148, 163, 255, 0.28); }
+.subject-card-head { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 8px; }
+.subject-card-head .sc-name { font-size: 18px; font-weight: 700; line-height: 1.25; }
+.subject-card-head .sc-meta { color: var(--muted); font-size: 13px; margin-top: 3px; line-height: 1.45; }
+.subject-class-row { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: 0; color: var(--text);
+  padding: 9px 10px; border-radius: 10px; text-align: left; font-size: 14px; font-weight: 600;
+  transition: background 150ms ease, transform 120ms ease; }
+.subject-class-row:hover { background: rgba(148, 163, 255, 0.1); }
+.subject-class-row:active { transform: scale(0.99); }
+.subject-class-row .sc-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.subject-class-row .chev { color: var(--muted); flex: 0 0 auto; transition: transform 150ms ease; }
+.subject-class-row:hover .chev { transform: translateX(2px); }
+.class-avatar { border-radius: 50%; display: inline-grid; place-items: center; color: #fff; font-weight: 800; flex: 0 0 auto; }
+/* Class header card: teacher avatar + eyebrow + huge title + progress. */
+.class-hero { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 24px 26px;
+  display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
+.class-hero .ch-eyebrow { color: var(--muted); font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+.class-hero h1 { font-size: clamp(30px, 4vw, 42px); font-weight: 800; letter-spacing: -0.02em; line-height: 1.12; }
+.class-hero .ch-sub { color: var(--muted); font-size: 14px; margin-top: 8px; }
+.class-hero .ch-progress { margin-left: auto; width: min(280px, 100%); }
+.class-hero .ch-progress .row { display: flex; justify-content: space-between; color: var(--muted); font-size: 13px; margin-bottom: 8px; }
+.class-hero .ch-progress .row strong { color: var(--text); font-weight: 700; }
+.progress-fill { height: 100%; border-radius: 99px; transition: width 700ms cubic-bezier(0.22, 1, 0.36, 1); }
+/* Chapter header card (chapter page): eyebrow + Completed pill, huge title. */
+.chapter-hero { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 24px 26px; }
+.chapter-hero .ch-eyebrow { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 14px; font-weight: 600; }
+.chapter-hero h1 { font-size: clamp(34px, 4.5vw, 48px); font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; margin-top: 8px; }
+.chapter-hero .ch-sub { color: var(--muted); font-size: 15px; margin-top: 8px; }
+/* Segmented tab pills with a sliding indicator (real site: the filled
+   pill glides from Recordings to Practice, ~320ms; labels crossfade). */
+.seg-tabs { position: relative; display: inline-flex; gap: 2px; margin-bottom: 16px; }
+.seg-indicator { position: absolute; top: 0; bottom: 0; border-radius: 999px; background: rgba(148, 163, 255, 0.2);
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), width 320ms cubic-bezier(0.22, 1, 0.36, 1); pointer-events: none; }
+.seg-tab { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 8px; background: none; border: 0;
+  color: var(--muted); border-radius: 999px; padding: 10px 18px; font-weight: 600; font-size: 14px;
+  transition: color 200ms ease, transform 120ms ease; }
+.seg-tab:hover { color: var(--text); }
+.seg-tab.active { color: #fff; }
+.seg-tab:active { transform: scale(0.97); }
+.seg-tab .cnt { opacity: 0.65; font-weight: 600; }
+/* Lecture cards: 3-across grid, red/subject numbered square, dark Watch
+   pill top-right, red YouTube link at the bottom. */
+.lec-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 16px; }
+.lec-card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px; cursor: pointer;
+  transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease; }
+.lec-card:hover { transform: translateY(-2px); border-color: rgba(148, 163, 255, 0.32); box-shadow: var(--shadow); }
+.lec-card:active { transform: translateY(0) scale(0.99); }
+.lec-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.lec-num { width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center; font-weight: 800; font-size: 16px; flex: 0 0 auto; }
+.lec-watch { display: inline-flex; align-items: center; gap: 6px; background: rgba(148, 163, 255, 0.12); color: var(--text);
+  border: 0; border-radius: 999px; padding: 7px 12px; font-size: 12px; font-weight: 600; transition: background 150ms ease, transform 120ms ease; }
+.lec-watch:hover { background: rgba(148, 163, 255, 0.22); }
+.lec-watch:active { transform: scale(0.95); }
+.lec-card h3 { font-size: 16px; font-weight: 700; margin: 14px 0 4px; }
+.lec-card .lec-sub { color: var(--muted); font-size: 12px; }
+.lec-yt { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; color: #f87171; font-size: 13px; font-weight: 600; text-decoration: none; background: none; border: 0; padding: 0; }
+.lec-yt:hover { text-decoration: underline; }
+.lec-yt.muted { color: var(--muted); font-weight: 500; }
+.lec-yt.muted:hover { text-decoration: none; }
+/* Practice file rows: coloured icon square + title/sub + blue text link. */
+.file-ic { width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center; color: #fff; flex: 0 0 auto; }
+.file-link { color: var(--accent-2); font-size: 13px; font-weight: 600; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; background: none; border: 0; padding: 0; }
+.file-link:hover { text-decoration: underline; }
+/* Next / previous chapter footer card (real site: full-width dark card,
+   "Next chapter" eyebrow + "N. Title" + chevron). */
+.next-card { display: flex; align-items: center; gap: 14px; width: 100%; background: var(--card); border: 1px solid var(--border);
+  border-radius: 14px; padding: 16px 20px; color: var(--text); text-align: left; margin-top: 12px;
+  transition: background 150ms ease, border-color 180ms ease, transform 120ms ease; }
+.next-card:hover { background: var(--card-2); border-color: rgba(148, 163, 255, 0.3); }
+.next-card:active { transform: scale(0.995); }
+.next-card .nc-eyebrow { color: var(--muted); font-size: 12px; font-weight: 600; }
+.next-card .nc-title { font-size: 16px; font-weight: 700; margin-top: 2px; }
+.next-card .chev { margin-left: auto; color: var(--muted); transition: transform 150ms ease; }
+.next-card:hover .chev { transform: translateX(3px); }
+.next-card .chev-l { color: var(--muted); flex: 0 0 auto; transition: transform 150ms ease; }
+.next-card:hover .chev-l { transform: translateX(-3px); }
+/* Topbar title pill: when scrolled on a class/chapter page, the search
+   pill swaps to the current page title (frames 009/023/053). */
+.topbar-title { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 14px; color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; animation: fade-slide-in 250ms ease both; }
+@keyframes fade-slide-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+.tab-fade { animation: tab-fade 300ms ease both; }
+@keyframes tab-fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+/* Button press feel everywhere (real site's buttons scale slightly). */
+.btn { transition: filter 150ms ease, transform 120ms ease; }
+.btn:active { transform: scale(0.97); }
+.tab { transition: background 150ms ease, color 150ms ease, transform 120ms ease; }
+.tab:active { transform: scale(0.96); }
+/* Chapter rows: chevron nudges right on hover. */
+.chapter-row .chev { transition: transform 150ms ease; }
+.chapter-row:hover .chev { transform: translateX(2px); }
 @media (max-width: 900px) {
   .sidebar { width: 76px; flex-basis: 76px; padding: 14px 8px; }
   .sidebar .nav-item span, .sidebar .subject-row span, .sidebar .logo-row span, .sidebar-user .uinfo, .nav-section { display: none; }
