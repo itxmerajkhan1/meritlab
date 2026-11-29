@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import {
   updateProfileDoc, setUserStatus, deleteUserDoc, saveNotice, deleteNotice,
-  saveWallSettings, seedFirestore, scoreboardFor, attachCh1Questions, adminAdd, adminUpdate, adminDelete,
+  saveWallSettings, seedFirestore, scoreboardFor, attachCh1Questions, attachStarterPackQuestions, attachPhysicsMarathonQuestions, adminAdd, adminUpdate, adminDelete,
   type UserProfile,
 } from "../firebase";
 import { useStore, chaptersOfClass } from "../store";
@@ -251,6 +251,32 @@ function AdminContent() {
     setRepairing(false);
   }
 
+  async function doRepairPack() {
+    setRepairing(true);
+    setRepairMsg("");
+    try {
+      const r = await attachStarterPackQuestions();
+      setRepairMsg(r.map((x) => x.detail).join(" "));
+      store.toast("Starter-pack questions checked.");
+    } catch (e) {
+      setRepairMsg(e instanceof Error ? `Repair failed: ${e.message}` : "Repair failed.");
+    }
+    setRepairing(false);
+  }
+
+  async function doRepairMarathon() {
+    setRepairing(true);
+    setRepairMsg("");
+    try {
+      const r = await attachPhysicsMarathonQuestions();
+      setRepairMsg(r.map((x) => x.detail).join(" "));
+      store.toast("Marathon questions checked.");
+    } catch (e) {
+      setRepairMsg(e instanceof Error ? `Repair failed: ${e.message}` : "Repair failed.");
+    }
+    setRepairing(false);
+  }
+
   async function doSeed() {
     setSeeding(true);
     setSeedMsg("");
@@ -258,7 +284,9 @@ function AdminContent() {
       const r = await seedFirestore();
       const total = r.subjects + r.classes + r.chapters + r.recordings + r.practiceFiles + r.tests + r.questions + r.guilds + r.queries;
       const ch1Note = r.ch1Notes.length ? ` ${r.ch1Notes.join(" ")}` : "";
-      setSeedMsg(total === 0 ? `Everything is already seeded — nothing was written.${ch1Note}` : `Seeded: ${r.subjects} subjects, ${r.classes} classes, ${r.chapters} chapters, ${r.recordings} recordings, ${r.practiceFiles} practice files, ${r.tests} tests, ${r.questions} questions, ${r.guilds} guilds, ${r.queries} questions.${ch1Note}`);
+      const packNote = r.packNotes.length ? ` ${r.packNotes.join(" ")}` : "";
+      const marathonNote = r.marathonNotes.length ? ` ${r.marathonNotes.join(" ")}` : "";
+      setSeedMsg(total === 0 ? `Everything is already seeded — nothing was written.${ch1Note}${packNote}${marathonNote}` : `Seeded: ${r.subjects} subjects, ${r.classes} classes, ${r.chapters} chapters, ${r.recordings} recordings, ${r.practiceFiles} practice files, ${r.tests} tests, ${r.questions} questions, ${r.guilds} guilds, ${r.queries} questions.${ch1Note}${packNote}${marathonNote}`);
     } catch (e) {
       setSeedMsg(e instanceof Error ? `Seeding failed: ${e.message}` : "Seeding failed.");
     }
@@ -297,9 +325,11 @@ function AdminContent() {
     <div>
       <div className="admin-panel">
         <h4><Database size={15} style={{ verticalAlign: "-2px" }} /> Seed initial data</h4>
-        <p className="hint">Writes the curriculum (6 classes, 116 chapters, recordings, practice files, tests, the 11 real Ch.1 questions, 7 guilds, 3 Query Board posts) — only into collections that are empty, so it never overwrites anything. “Fix Ch.1 questions” attaches the 11 real Ch.1 questions to both Maths classes’ Ch.1 Test 1 (Aftab + Hashim) and tells you exactly what it did.</p>
+        <p className="hint">Writes the curriculum (6 classes, 116 chapters, recordings, practice files, tests, the 11 real Ch.1 questions, Starter Pack 1 — 36 MegaLecture MCQs, Physics Marathon — 262 Bilal Zia MCQs, 7 guilds, 3 Query Board posts) — only into collections that are empty, so it never overwrites anything. “Fix Ch.1 questions” attaches the 11 real Ch.1 questions to both Maths classes’ Ch.1 Test 1 (Aftab + Hashim) and tells you exactly what it did. “Fix starter-pack questions” attaches the 36 pack questions to Maths (Aftab) Ch.19, Physics (Bilal) Ch.26 and English Ch.1 Test 1. “Fix marathon questions” attaches the 262 Physics Marathon questions to Test 1 of each Physics chapter in all three Physics classes.</p>
         <button className="btn" disabled={seeding} onClick={() => void doSeed()}>{seeding ? "Seeding…" : "Seed initial data"}</button>
         <button className="btn btn-ghost" disabled={repairing} onClick={() => void doRepairCh1()} style={{ marginLeft: 8 }}>{repairing ? "Repairing…" : "Fix Ch.1 questions (Hashim)"}</button>
+        <button className="btn btn-ghost" disabled={repairing} onClick={() => void doRepairPack()} style={{ marginLeft: 8 }}>{repairing ? "Repairing…" : "Fix starter-pack questions"}</button>
+        <button className="btn btn-ghost" disabled={repairing} onClick={() => void doRepairMarathon()} style={{ marginLeft: 8 }}>{repairing ? "Repairing…" : "Fix marathon questions"}</button>
         {seedMsg ? <p className="sub" style={{ marginTop: 10 }}>{seedMsg}</p> : null}
         {repairMsg ? <p className="sub" style={{ marginTop: 10 }}>{repairMsg}</p> : null}
       </div>
@@ -367,7 +397,7 @@ function AdminContent() {
                               <button className="btn btn-ghost btn-sm" onClick={() => setEditTest({ id: t.id, questionCount: t.questionCount })}>Edit count</button>
                             </div>
                           ))}
-                          <p className="sub" style={{ marginTop: 8 }}>Questions are added from the test editor in a future step — for now the 11 real Ch.1 questions are seeded; other chapters show “questions coming soon”.</p>
+                          <p className="sub" style={{ marginTop: 8 }}>Questions are added from the test editor in a future step — for now the 11 real Ch.1 questions, the 36 Starter Pack 1 questions (Maths Ch.19, Physics Ch.26, English Ch.1) and the 262 Physics Marathon questions (every Physics chapter except Measurements, Optics, Solids and Revision) are seeded; other chapters show “questions coming soon”.</p>
                         </div>
                       ) : null}
                     </div>

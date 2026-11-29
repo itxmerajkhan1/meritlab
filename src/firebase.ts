@@ -50,6 +50,8 @@ import {
   QUERY_SEEDS,
   DEFAULT_WALL,
 } from "./data";
+import { STARTER_PACK_TARGETS } from "./starterPack";
+import { PHYSICS_MARATHON_CHAPTERS } from "./physicsMarathon";
 
 export const ADMIN_EMAIL = "itxmerajkhan3109@gmail.com";
 
@@ -607,7 +609,7 @@ export async function adminDelete(path: string, id: string): Promise<void> {
 /* the collections are empty, so it never overwrites real data.        */
 /* ------------------------------------------------------------------ */
 
-export type SeedReport = { subjects: number; classes: number; chapters: number; recordings: number; practiceFiles: number; tests: number; questions: number; guilds: number; queries: number; ch1Notes: string[] };
+export type SeedReport = { subjects: number; classes: number; chapters: number; recordings: number; practiceFiles: number; tests: number; questions: number; guilds: number; queries: number; ch1Notes: string[]; packNotes: string[]; marathonNotes: string[] };
 
 export type Ch1AttachStatus = "attached" | "already" | "not-found" | "error";
 export type Ch1AttachReport = { chapterId: string; status: Ch1AttachStatus; count: number; detail: string };
@@ -653,8 +655,91 @@ export async function attachCh1Questions(): Promise<Ch1AttachReport[]> {
   return out;
 }
 
+/**
+ * Attach Starter Pack 1 (36 MegaLecture exam-style MCQs: 12 Maths, 12
+ * Physics, 12 English) to the three revision/general Test 1s. Same
+ * pattern as attachCh1Questions(): single-field queries only, idempotent
+ * per test — a test that already has questions is skipped, never
+ * duplicated. Per-target results are returned so the admin can SEE what
+ * happened instead of guessing.
+ */
+export async function attachStarterPackQuestions(): Promise<Ch1AttachReport[]> {
+  const out: Ch1AttachReport[] = [];
+  for (const target of STARTER_PACK_TARGETS) {
+    try {
+      const snap = await getDocs(query(collection(db, "tests"), where("chapterId", "==", target.chapterId)));
+      const testDoc = snap.docs.find((d) => num(d.data().number, 0) === 1) ?? null;
+      if (!testDoc) {
+        out.push({ chapterId: target.chapterId, status: "not-found", count: 0, detail: `${target.label}: Test 1 not found — no questions attached.` });
+        continue;
+      }
+      const testId = testDoc.id;
+      const existing = await getDocs(query(collection(db, "questions"), where("testId", "==", testId), limit(1)));
+      if (!existing.empty) {
+        out.push({ chapterId: target.chapterId, status: "already", count: 0, detail: `${target.label}: already has questions — skipped.` });
+        continue;
+      }
+      for (let i = 0; i < target.questions.length; i++) {
+        const q = target.questions[i];
+        await addDoc(collection(db, "questions"), { testId, number: i + 1, text: q.text, options: q.options, answer: q.answer });
+      }
+      await updateDoc(doc(db, "tests", testId), { questionCount: target.questions.length, minutes: target.questions.length });
+      out.push({ chapterId: target.chapterId, status: "attached", count: target.questions.length, detail: `${target.label}: attached ${target.questions.length} questions.` });
+    } catch (e) {
+      out.push({ chapterId: target.chapterId, status: "error", count: 0, detail: `${target.label}: failed — ${e instanceof Error ? e.message : String(e)}` });
+    }
+  }
+  return out;
+}
+
+/**
+ * Attach the Physics Marathon (262 Bilal Zia MCQs) to Test 1 of each
+ * chapter in ALL THREE Physics classes (Bilal, Rashid, Ronald) — the
+ * classes share the same syllabus chapter titles, so the same chapter's
+ * questions belong in each class. Same pattern as
+ * attachStarterPackQuestions(): single-field queries only, idempotent
+ * per test — a test that already has questions is skipped, never
+ * duplicated. Chapters with no marathon questions (1, 17, 25, 26)
+ * simply produce no targets. Per-target results are returned so the
+ * admin can SEE what happened instead of guessing.
+ */
+export async function attachPhysicsMarathonQuestions(): Promise<Ch1AttachReport[]> {
+  const out: Ch1AttachReport[] = [];
+  const physicsClasses = CLASSES.filter((c) => c.subjectId === "physics");
+  for (const group of PHYSICS_MARATHON_CHAPTERS) {
+    for (const cls of physicsClasses) {
+      if (group.chapter > cls.chapterCount) continue;
+      const chapterId = `${cls.id}-ch${group.chapter}`;
+      const label = `${cls.teacher} Ch.${group.chapter} ${group.label}`;
+      try {
+        const snap = await getDocs(query(collection(db, "tests"), where("chapterId", "==", chapterId)));
+        const testDoc = snap.docs.find((d) => num(d.data().number, 0) === 1) ?? null;
+        if (!testDoc) {
+          out.push({ chapterId, status: "not-found", count: 0, detail: `${label}: Test 1 not found — no questions attached.` });
+          continue;
+        }
+        const testId = testDoc.id;
+        const existing = await getDocs(query(collection(db, "questions"), where("testId", "==", testId), limit(1)));
+        if (!existing.empty) {
+          out.push({ chapterId, status: "already", count: 0, detail: `${label}: already has questions — skipped.` });
+          continue;
+        }
+        for (let i = 0; i < group.questions.length; i++) {
+          const q = group.questions[i];
+          await addDoc(collection(db, "questions"), { testId, number: i + 1, text: q.text, options: q.options, answer: q.answer });
+        }
+        await updateDoc(doc(db, "tests", testId), { questionCount: group.questions.length, minutes: group.questions.length });
+        out.push({ chapterId, status: "attached", count: group.questions.length, detail: `${label}: attached ${group.questions.length} questions.` });
+      } catch (e) {
+        out.push({ chapterId, status: "error", count: 0, detail: `${label}: failed — ${e instanceof Error ? e.message : String(e)}` });
+      }
+    }
+  }
+  return out;
+}
+
 export async function seedFirestore(): Promise<SeedReport> {
-  const report: SeedReport = { subjects: 0, classes: 0, chapters: 0, recordings: 0, practiceFiles: 0, tests: 0, questions: 0, guilds: 0, queries: 0, ch1Notes: [] };
+  const report: SeedReport = { subjects: 0, classes: 0, chapters: 0, recordings: 0, practiceFiles: 0, tests: 0, questions: 0, guilds: 0, queries: 0, ch1Notes: [], packNotes: [], marathonNotes: [] };
   const empty = async (path: string) => (await getDocs(query(collection(db, path), limit(1)))).empty;
 
   if (await empty("subjects")) {
@@ -745,6 +830,20 @@ export async function seedFirestore(): Promise<SeedReport> {
   const ch1 = await attachCh1Questions();
   report.questions += ch1.reduce((a, r) => a + r.count, 0);
   report.ch1Notes = ch1.map((r) => r.detail);
+
+  // Starter Pack 1 (36 MegaLecture MCQs) — same "runs on EVERY seed"
+  // rule as Ch.1, so a re-seed attaches them to the three revision
+  // Test 1s without duplicating anything already there.
+  const pack = await attachStarterPackQuestions();
+  report.questions += pack.reduce((a, r) => a + r.count, 0);
+  report.packNotes = pack.map((r) => r.detail);
+
+  // Physics Marathon (262 Bilal Zia MCQs) — same "runs on EVERY seed"
+  // rule as Ch.1 and the pack, so a re-seed attaches them to every
+  // Physics chapter Test 1 without duplicating anything already there.
+  const marathon = await attachPhysicsMarathonQuestions();
+  report.questions += marathon.reduce((a, r) => a + r.count, 0);
+  report.marathonNotes = marathon.map((r) => r.detail);
 
   if (await empty("guilds")) {
     for (const g of GUILD_SEEDS) {
