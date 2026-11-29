@@ -201,7 +201,7 @@ export function PracticePage() {
                           if (qs.length === 0) { store.toast("Questions for this test are coming soon."); return; }
                           setActive({ test: t, chapterTitle: c.title, questions: qs, mode: "test" });
                         }}>
-                          Test {t.number} {taken ? "· Retake" : "· New"} — {realQ} Q
+                          Test {t.number}{t.label ? ` · ${t.label}` : ""} {taken ? "· Retake" : "· New"} — {realQ} Q
                         </button>
                       );
                     })}

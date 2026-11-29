@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import {
   updateProfileDoc, setUserStatus, deleteUserDoc, saveNotice, deleteNotice,
-  saveWallSettings, seedFirestore, scoreboardFor, attachCh1Questions, attachStarterPackQuestions, attachPhysicsMarathonQuestions, attachMathsBookQuestions, adminAdd, adminUpdate, adminDelete,
+  saveWallSettings, seedFirestore, scoreboardFor, attachCh1Questions, attachStarterPackQuestions, attachPhysicsMarathonQuestions, attachMathsBookQuestions, attachEcatPastPapersQuestions, adminAdd, adminUpdate, adminDelete,
   type UserProfile,
 } from "../firebase";
 import { useStore, chaptersOfClass } from "../store";
@@ -290,6 +290,19 @@ function AdminContent() {
     setRepairing(false);
   }
 
+  async function doRepairEcat() {
+    setRepairing(true);
+    setRepairMsg("");
+    try {
+      const r = await attachEcatPastPapersQuestions();
+      setRepairMsg(r.map((x) => x.detail).join(" "));
+      store.toast("ECAT past-paper questions checked.");
+    } catch (e) {
+      setRepairMsg(e instanceof Error ? `Repair failed: ${e.message}` : "Repair failed.");
+    }
+    setRepairing(false);
+  }
+
   async function doSeed() {
     setSeeding(true);
     setSeedMsg("");
@@ -300,7 +313,8 @@ function AdminContent() {
       const packNote = r.packNotes.length ? ` ${r.packNotes.join(" ")}` : "";
       const marathonNote = r.marathonNotes.length ? ` ${r.marathonNotes.join(" ")}` : "";
       const mathsBookNote = r.mathsBookNotes.length ? ` ${r.mathsBookNotes.join(" ")}` : "";
-      setSeedMsg(total === 0 ? `Everything is already seeded — nothing was written.${ch1Note}${packNote}${marathonNote}${mathsBookNote}` : `Seeded: ${r.subjects} subjects, ${r.classes} classes, ${r.chapters} chapters, ${r.recordings} recordings, ${r.practiceFiles} practice files, ${r.tests} tests, ${r.questions} questions, ${r.guilds} guilds, ${r.queries} questions.${ch1Note}${packNote}${marathonNote}${mathsBookNote}`);
+      const ecatNote = r.ecatNotes.length ? ` ${r.ecatNotes.join(" ")}` : "";
+      setSeedMsg(total === 0 ? `Everything is already seeded — nothing was written.${ch1Note}${packNote}${marathonNote}${mathsBookNote}${ecatNote}` : `Seeded: ${r.subjects} subjects, ${r.classes} classes, ${r.chapters} chapters, ${r.recordings} recordings, ${r.practiceFiles} practice files, ${r.tests} tests, ${r.questions} questions, ${r.guilds} guilds, ${r.queries} questions.${ch1Note}${packNote}${marathonNote}${mathsBookNote}${ecatNote}`);
     } catch (e) {
       setSeedMsg(e instanceof Error ? `Seeding failed: ${e.message}` : "Seeding failed.");
     }
@@ -339,12 +353,13 @@ function AdminContent() {
     <div>
       <div className="admin-panel">
         <h4><Database size={15} style={{ verticalAlign: "-2px" }} /> Seed initial data</h4>
-        <p className="hint">Writes the curriculum (6 classes, 116 chapters, recordings, practice files, tests, the 11 real Ch.1 questions, Starter Pack 1 — 36 MegaLecture MCQs, Physics Marathon — 262 Bilal Zia MCQs, Maths Book — 2,252 solved Hashim Zia MCQs, 7 guilds, 3 Query Board posts) — only into collections that are empty, so it never overwrites anything. “Fix Ch.1 questions” attaches the 11 real Ch.1 questions to both Maths classes’ Ch.1 Test 1 (Aftab + Hashim) and tells you exactly what it did. “Fix starter-pack questions” attaches the 36 pack questions to Maths (Aftab) Ch.19, Physics (Bilal) Ch.26 and English Ch.1 Test 1. “Fix marathon questions” attaches the 262 Physics Marathon questions to Test 1 of each Physics chapter in all three Physics classes. “Fix maths book questions” attaches the 2,252 solved Maths Book questions to Test 1 of each Maths chapter in both Maths classes (Ch.1 goes to a new Test 2, since Test 1 already holds the 11 real Ch.1 questions; Ch.18 Aftab only).</p>
+        <p className="hint">Writes the curriculum (6 classes, 116 chapters, recordings, practice files, tests, the 11 real Ch.1 questions, Starter Pack 1 — 36 MegaLecture MCQs, Physics Marathon — 262 Bilal Zia MCQs, Maths Book — 2,252 solved Hashim Zia MCQs, 7 guilds, 3 Query Board posts) — only into collections that are empty, so it never overwrites anything. “Fix Ch.1 questions” attaches the 11 real Ch.1 questions to both Maths classes’ Ch.1 Test 1 (Aftab + Hashim) and tells you exactly what it did. “Fix starter-pack questions” attaches the 36 pack questions to Maths (Aftab) Ch.19, Physics (Bilal) Ch.26 and English Ch.1 Test 1. “Fix marathon questions” attaches the 262 Physics Marathon questions to Test 1 of each Physics chapter in all three Physics classes. “Fix maths book questions” attaches the 2,252 solved Maths Book questions to Test 1 of each Maths chapter in both Maths classes (Ch.1 goes to a new Test 2, since Test 1 already holds the 11 real Ch.1 questions; Ch.18 Aftab only). “Fix ECAT past-paper questions” attaches 910 real ECAT MCQs — GIKI official sample (19), MegaLecture NET-style (90), NUST recall papers (531), STARS academy tests (182), FAST practice (88) — one labelled test per source per chapter (only the GIKI sample is official; each test is labelled with its source).</p>
         <button className="btn" disabled={seeding} onClick={() => void doSeed()}>{seeding ? "Seeding…" : "Seed initial data"}</button>
         <button className="btn btn-ghost" disabled={repairing} onClick={() => void doRepairCh1()} style={{ marginLeft: 8 }}>{repairing ? "Repairing…" : "Fix Ch.1 questions (Hashim)"}</button>
         <button className="btn btn-ghost" disabled={repairing} onClick={() => void doRepairPack()} style={{ marginLeft: 8 }}>{repairing ? "Repairing…" : "Fix starter-pack questions"}</button>
         <button className="btn btn-ghost" disabled={repairing} onClick={() => void doRepairMarathon()} style={{ marginLeft: 8 }}>{repairing ? "Repairing…" : "Fix marathon questions"}</button>
         <button className="btn btn-ghost" disabled={repairing} onClick={() => void doRepairMathsBook()} style={{ marginLeft: 8 }}>{repairing ? "Repairing…" : "Fix maths book questions"}</button>
+        <button className="btn btn-ghost" disabled={repairing} onClick={() => void doRepairEcat()} style={{ marginLeft: 8 }}>{repairing ? "Repairing…" : "Fix ECAT past-paper questions"}</button>
         {seedMsg ? <p className="sub" style={{ marginTop: 10 }}>{seedMsg}</p> : null}
         {repairMsg ? <p className="sub" style={{ marginTop: 10 }}>{repairMsg}</p> : null}
       </div>
