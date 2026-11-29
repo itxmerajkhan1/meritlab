@@ -52,6 +52,7 @@ import {
 } from "./data";
 import { STARTER_PACK_TARGETS } from "./starterPack";
 import { PHYSICS_MARATHON_CHAPTERS } from "./physicsMarathon";
+import { MATHS_BOOK_CHAPTERS } from "./mathsBook";
 
 export const ADMIN_EMAIL = "itxmerajkhan3109@gmail.com";
 
@@ -609,7 +610,7 @@ export async function adminDelete(path: string, id: string): Promise<void> {
 /* the collections are empty, so it never overwrites real data.        */
 /* ------------------------------------------------------------------ */
 
-export type SeedReport = { subjects: number; classes: number; chapters: number; recordings: number; practiceFiles: number; tests: number; questions: number; guilds: number; queries: number; ch1Notes: string[]; packNotes: string[]; marathonNotes: string[] };
+export type SeedReport = { subjects: number; classes: number; chapters: number; recordings: number; practiceFiles: number; tests: number; questions: number; guilds: number; queries: number; ch1Notes: string[]; packNotes: string[]; marathonNotes: string[]; mathsBookNotes: string[] };
 
 export type Ch1AttachStatus = "attached" | "already" | "not-found" | "error";
 export type Ch1AttachReport = { chapterId: string; status: Ch1AttachStatus; count: number; detail: string };
@@ -738,8 +739,64 @@ export async function attachPhysicsMarathonQuestions(): Promise<Ch1AttachReport[
   return out;
 }
 
+/**
+ * Attach the Maths Book (2,252 solved Hashim Zia MathsFlix ECAT MCQs)
+ * to Test 1 of each Maths chapter in BOTH Maths classes (Aftab 19 ch,
+ * Hashim 17 ch) — the classes share the same syllabus chapter titles,
+ * so the same chapter's questions belong in each class. Same pattern as
+ * attachPhysicsMarathonQuestions(): single-field queries only, idempotent
+ * per test — a test that already has questions is skipped, never
+ * duplicated. EXCEPTION: Ch.1 Test 1 already holds the 11 real Ch.1
+ * questions, so the book's Ch.1 questions attach to a NEW Test 2
+ * (created if missing). Ch.18 attaches to Aftab only; Ch.19 has no book
+ * questions. Per-target results are returned so the admin can SEE what
+ * happened instead of guessing.
+ */
+export async function attachMathsBookQuestions(): Promise<Ch1AttachReport[]> {
+  const out: Ch1AttachReport[] = [];
+  const mathsClasses = CLASSES.filter((c) => c.subjectId === "maths");
+  for (const group of MATHS_BOOK_CHAPTERS) {
+    for (const cls of mathsClasses) {
+      if (group.chapter > cls.chapterCount) continue;
+      const chapterId = `${cls.id}-ch${group.chapter}`;
+      const label = `${cls.teacher} Ch.${group.chapter} ${group.label}`;
+      const targetNumber = group.chapter === 1 ? 2 : 1;
+      try {
+        const snap = await getDocs(query(collection(db, "tests"), where("chapterId", "==", chapterId)));
+        const found = snap.docs.find((d) => num(d.data().number, 0) === targetNumber) ?? null;
+        let testId: string | null = found ? found.id : null;
+        if (!testId && targetNumber === 2) {
+          const ref = await addDoc(collection(db, "tests"), {
+            chapterId, classId: cls.id, subjectId: cls.subjectId,
+            number: 2, questionCount: 0, minutes: 0,
+          });
+          testId = ref.id;
+        }
+        if (!testId) {
+          out.push({ chapterId, status: "not-found", count: 0, detail: `${label}: Test ${targetNumber} not found — no questions attached.` });
+          continue;
+        }
+        const existing = await getDocs(query(collection(db, "questions"), where("testId", "==", testId), limit(1)));
+        if (!existing.empty) {
+          out.push({ chapterId, status: "already", count: 0, detail: `${label}: Test ${targetNumber} already has questions — skipped.` });
+          continue;
+        }
+        for (let i = 0; i < group.questions.length; i++) {
+          const q = group.questions[i];
+          await addDoc(collection(db, "questions"), { testId, number: i + 1, text: q.text, options: q.options, answer: q.answer });
+        }
+        await updateDoc(doc(db, "tests", testId), { questionCount: group.questions.length, minutes: group.questions.length });
+        out.push({ chapterId, status: "attached", count: group.questions.length, detail: `${label}: Test ${targetNumber} attached ${group.questions.length} questions.` });
+      } catch (e) {
+        out.push({ chapterId, status: "error", count: 0, detail: `${label}: failed — ${e instanceof Error ? e.message : String(e)}` });
+      }
+    }
+  }
+  return out;
+}
+
 export async function seedFirestore(): Promise<SeedReport> {
-  const report: SeedReport = { subjects: 0, classes: 0, chapters: 0, recordings: 0, practiceFiles: 0, tests: 0, questions: 0, guilds: 0, queries: 0, ch1Notes: [], packNotes: [], marathonNotes: [] };
+  const report: SeedReport = { subjects: 0, classes: 0, chapters: 0, recordings: 0, practiceFiles: 0, tests: 0, questions: 0, guilds: 0, queries: 0, ch1Notes: [], packNotes: [], marathonNotes: [], mathsBookNotes: [] };
   const empty = async (path: string) => (await getDocs(query(collection(db, path), limit(1)))).empty;
 
   if (await empty("subjects")) {
@@ -844,6 +901,14 @@ export async function seedFirestore(): Promise<SeedReport> {
   const marathon = await attachPhysicsMarathonQuestions();
   report.questions += marathon.reduce((a, r) => a + r.count, 0);
   report.marathonNotes = marathon.map((r) => r.detail);
+
+  // Maths Book (2,252 solved Hashim Zia MCQs) — same "runs on EVERY seed"
+  // rule as Ch.1, the pack and the marathon, so a re-seed attaches them
+  // to every Maths chapter Test 1 (Ch.1 → new Test 2) without duplicating
+  // anything already there.
+  const mathsBook = await attachMathsBookQuestions();
+  report.questions += mathsBook.reduce((a, r) => a + r.count, 0);
+  report.mathsBookNotes = mathsBook.map((r) => r.detail);
 
   if (await empty("guilds")) {
     for (const g of GUILD_SEEDS) {
