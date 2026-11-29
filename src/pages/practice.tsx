@@ -194,7 +194,12 @@ export function PracticePage() {
         <div key={cls.id} style={{ marginBottom: 18 }}>
           <h3 style={{ fontSize: 15, marginBottom: 8 }}>{cls.name}</h3>
           {chaptersOfClass(store, cls.id).map((c) => {
-            const tests = testsOfChapter(store, c.id);
+            // Only tests with real attached questions are playable — the
+            // seed leaves empty placeholder tests behind (e.g. Maths
+            // Aftab Ch.4 Tests 2–5); showing them as "0 Q" rows looks
+            // broken, so they are hidden here (the admin still sees them
+            // in Admin → Content).
+            const tests = testsOfChapter(store, c.id).filter((t) => questionsOfTest(store, t.id).length > 0);
             const best = (() => {
               const rs = myResults.filter((r) => r.chapterId === c.id && !r.practice);
               return rs.length ? Math.max(...rs.map((r) => r.score)) : null;
@@ -285,8 +290,13 @@ export function DuelsPage() {
 
   const candidates = store.users.filter((u) => u.id !== me.id && u.status === "approved" && u.displayName.toLowerCase().includes(search.toLowerCase()));
   const chapter = chapterOf(store, chapterId);
-  const chapterTests = chapterId ? testsOfChapter(store, chapterId) : [];
+  // Duel picker: only tests with real attached questions, and the count
+  // shown is the real attached-question count — the stored questionCount
+  // on a test doc can be a stale seed placeholder (e.g. 25 on an empty
+  // test), so it must never be displayed to students.
+  const chapterTests = chapterId ? testsOfChapter(store, chapterId).filter((t) => questionsOfTest(store, t.id).length > 0) : [];
   const chosenTest = chapterTests.find((t) => t.id === testId);
+  const chosenQ = chosenTest ? questionsOfTest(store, chosenTest.id).length : 0;
   const takenIds = new Set(store.results.filter((r) => r.userId === me.id && !r.practice).map((r) => r.testId));
 
   async function startDuel() {
@@ -390,15 +400,18 @@ export function DuelsPage() {
           </div>
           {chapter ? (
             <div className="field"><label>Test</label>
-              {chapterTests.map((t) => (
-                <button key={t.id} className={`pick-card ${testId === t.id ? "selected" : ""}`} style={{ width: "100%", marginBottom: 6 }} onClick={() => setTestId(t.id)}>
-                  <div className="t">Test {t.number} {takenIds.has(t.id) ? "" : "(you haven't taken it yet)"}</div>
-                  <div className="c">{t.questionCount} questions · {t.minutes} minutes</div>
-                </button>
-              ))}
+              {chapterTests.map((t) => {
+                const realQ = questionsOfTest(store, t.id).length;
+                return (
+                  <button key={t.id} className={`pick-card ${testId === t.id ? "selected" : ""}`} style={{ width: "100%", marginBottom: 6 }} onClick={() => setTestId(t.id)}>
+                    <div className="t">Test {t.number} {takenIds.has(t.id) ? "" : "(you haven't taken it yet)"}</div>
+                    <div className="c">{realQ} questions · {realQ} minutes</div>
+                  </button>
+                );
+              })}
             </div>
           ) : null}
-          {chosenTest ? <p className="sub">{chosenTest.questionCount} questions · {chosenTest.minutes} minutes. Your clock starts as soon as you press Start. Your opponent then has 3 days to beat your score.</p> : null}
+          {chosenTest ? <p className="sub">{chosenQ} questions · {chosenQ} minutes. Your clock starts as soon as you press Start. Your opponent then has 3 days to beat your score.</p> : null}
           {pendingMine >= 3 ? <p className="error-text" style={{ marginTop: 10 }}>You already have 3 challenges waiting for an answer. Wait for a reply, or for one to run out.</p> : null}
         </Modal>
       ) : null}

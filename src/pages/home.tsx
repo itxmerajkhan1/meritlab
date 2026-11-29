@@ -12,7 +12,7 @@ import {
   adminAdd, adminUpdate,
   type RecordingRow,
 } from "../firebase";
-import { useStore, chaptersOfClass, recordingsOfChapter, filesOfChapter, testsOfChapter, classOf, chapterOf, type Store } from "../store";
+import { useStore, chaptersOfClass, recordingsOfChapter, filesOfChapter, testsOfChapter, questionsOfTest, classOf, chapterOf, type Store } from "../store";
 import { Avatar, Chip, EmptyState, Modal, Ring, SubjectIcon } from "../ui";
 
 // Real outline subject icon (Lucide) for the blue class cards.
@@ -130,10 +130,13 @@ export function HomePage() {
   const nextTest = useMemo(() => {
     const aftabCh4 = store.chapters.find((c) => c.classId === "maths-aftab" && c.number === 4);
     if (!aftabCh4) return null;
-    const t = testsOfChapter(store, aftabCh4.id)[0];
-    return t ? { test: t, chapter: aftabCh4 } : null;
+    // First test with real attached questions — the seed leaves empty
+    // placeholder tests behind, and the count shown is the real one,
+    // never the stored questionCount (which can be a stale placeholder).
+    const t = testsOfChapter(store, aftabCh4.id).find((x) => questionsOfTest(store, x.id).length > 0);
+    return t ? { test: t, chapter: aftabCh4, realQ: questionsOfTest(store, t.id).length } : null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [store.chapters, store.tests]);
+  }, [store.chapters, store.tests, store.questions]);
   const takenTestIds = new Set(myResults.filter((r) => !r.practice).map((r) => r.testId));
   const newClasses = [...store.recordings].slice(0, 4);
 
@@ -187,7 +190,7 @@ export function HomePage() {
             <div className="card">
               <Chip tone="blue">Up next · Ch. {nextTest.chapter.number} · {takenTestIds.has(nextTest.test.id) ? "Taken" : "Not started"}</Chip>
               <h3 style={{ fontSize: 22, margin: "10px 0 6px" }}>{nextTest.chapter.title} — Test {nextTest.test.number}</h3>
-              <p className="sub">{nextTest.test.questionCount} questions · {nextTest.test.minutes} minutes</p>
+              <p className="sub">{nextTest.realQ} questions · {nextTest.test.minutes} minutes</p>
               <button className="btn" style={{ marginTop: 14 }} onClick={() => store.go("practice", { test: nextTest.test.id })}>Take this test →</button>
             </div>
           ) : (
