@@ -54,6 +54,7 @@ import { STARTER_PACK_TARGETS } from "./starterPack";
 import { PHYSICS_MARATHON_CHAPTERS } from "./physicsMarathon";
 import { MATHS_BOOK_CHAPTERS } from "./mathsBook";
 import { ECAT_PAST_PAPER_GROUPS } from "./ecatPastPapers";
+import { ATHENS_PAPER_GROUPS } from "./athensPaper";
 
 export const ADMIN_EMAIL = "itxmerajkhan3109@gmail.com";
 
@@ -611,7 +612,7 @@ export async function adminDelete(path: string, id: string): Promise<void> {
 /* the collections are empty, so it never overwrites real data.        */
 /* ------------------------------------------------------------------ */
 
-export type SeedReport = { subjects: number; classes: number; chapters: number; recordings: number; practiceFiles: number; tests: number; questions: number; guilds: number; queries: number; ch1Notes: string[]; packNotes: string[]; marathonNotes: string[]; mathsBookNotes: string[]; ecatNotes: string[] };
+export type SeedReport = { subjects: number; classes: number; chapters: number; recordings: number; practiceFiles: number; tests: number; questions: number; guilds: number; queries: number; ch1Notes: string[]; packNotes: string[]; marathonNotes: string[]; mathsBookNotes: string[]; ecatNotes: string[]; athensNotes: string[] };
 
 export type Ch1AttachStatus = "attached" | "already" | "not-found" | "error";
 export type Ch1AttachReport = { chapterId: string; status: Ch1AttachStatus; count: number; detail: string };
@@ -860,8 +861,57 @@ export async function attachEcatPastPapersQuestions(): Promise<Ch1AttachReport[]
   return out;
 }
 
+export async function attachAthensPaperQuestions(): Promise<Ch1AttachReport[]> {
+  const out: Ch1AttachReport[] = [];
+  for (const group of ATHENS_PAPER_GROUPS) {
+    const subjectClasses = CLASSES.filter((c) => c.subjectId === group.subject);
+    for (const cls of subjectClasses) {
+      if (group.chapter > cls.chapterCount) continue;
+      const chapterTitle = chaptersForClass(cls)[group.chapter - 1] ?? `Chapter ${group.chapter}`;
+      const chapterId = `${cls.id}-ch${group.chapter}`;
+      const label = `${cls.teacher} Ch.${group.chapter} ${chapterTitle} — ${group.sourceLabel}`;
+      try {
+        const snap = await getDocs(query(collection(db, "tests"), where("chapterId", "==", chapterId)));
+        const docs = snap.docs;
+        const labelled = docs.filter((d) => d.data().label === group.sourceLabel);
+        let testId: string | null = null;
+        let testNumber = 0;
+        for (const d of labelled) {
+          const existing = await getDocs(query(collection(db, "questions"), where("testId", "==", d.id), limit(1)));
+          if (!existing.empty) {
+            out.push({ chapterId, status: "already", count: 0, detail: `${label}: already has questions — skipped.` });
+            testId = "done";
+            break;
+          }
+          testId = d.id;
+          testNumber = num(d.data().number, 0);
+          break;
+        }
+        if (testId === "done") continue;
+        if (!testId) {
+          testNumber = docs.reduce((m, d) => Math.max(m, num(d.data().number, 0)), 0) + 1;
+          const ref = await addDoc(collection(db, "tests"), {
+            chapterId, classId: cls.id, subjectId: cls.subjectId,
+            number: testNumber, questionCount: 0, minutes: 0, label: group.sourceLabel,
+          });
+          testId = ref.id;
+        }
+        for (let i = 0; i < group.questions.length; i++) {
+          const q = group.questions[i];
+          await addDoc(collection(db, "questions"), { testId, number: i + 1, text: q.text, options: q.options, answer: q.answer });
+        }
+        await updateDoc(doc(db, "tests", testId), { questionCount: group.questions.length, minutes: group.questions.length });
+        out.push({ chapterId, status: "attached", count: group.questions.length, detail: `${label}: Test ${testNumber} attached ${group.questions.length} questions.` });
+      } catch (e) {
+        out.push({ chapterId, status: "error", count: 0, detail: `${label}: failed — ${e instanceof Error ? e.message : String(e)}` });
+      }
+    }
+  }
+  return out;
+}
+
 export async function seedFirestore(): Promise<SeedReport> {
-  const report: SeedReport = { subjects: 0, classes: 0, chapters: 0, recordings: 0, practiceFiles: 0, tests: 0, questions: 0, guilds: 0, queries: 0, ch1Notes: [], packNotes: [], marathonNotes: [], mathsBookNotes: [], ecatNotes: [] };
+  const report: SeedReport = { subjects: 0, classes: 0, chapters: 0, recordings: 0, practiceFiles: 0, tests: 0, questions: 0, guilds: 0, queries: 0, ch1Notes: [], packNotes: [], marathonNotes: [], mathsBookNotes: [], ecatNotes: [], athensNotes: [] };
   const empty = async (path: string) => (await getDocs(query(collection(db, path), limit(1)))).empty;
 
   if (await empty("subjects")) {
@@ -983,6 +1033,15 @@ export async function seedFirestore(): Promise<SeedReport> {
   const ecat = await attachEcatPastPapersQuestions();
   report.questions += ecat.reduce((a, r) => a + r.count, 0);
   report.ecatNotes = ecat.map((r) => r.detail);
+
+  // Athens Academy ECAT Practice Paper 1 (60 real MCQs: 30 Maths + 30
+  // Physics, published key) — same "runs on EVERY seed" rule as the ECAT
+  // pack, so a re-seed attaches them to a new labelled test per chapter
+  // without duplicating anything already there. Athens material, NOT
+  // MeritLab content.
+  const athens = await attachAthensPaperQuestions();
+  report.questions += athens.reduce((a, r) => a + r.count, 0);
+  report.athensNotes = athens.map((r) => r.detail);
 
   if (await empty("guilds")) {
     for (const g of GUILD_SEEDS) {
