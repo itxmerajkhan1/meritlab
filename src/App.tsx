@@ -15,6 +15,7 @@ import {
   fbSignIn, fbSignUp, fbResetPassword, fbSignOut, touchPresence, isAdminUser,
   updateProfileDoc, postQuery, type PageId,
 } from "./firebase";
+import { routeFor, parseRoute } from "./routes";
 import { StoreContext, useStore, type Store, type NavParams } from "./store";
 import { Avatar, Modal, SubjectIcon } from "./ui";
 import { HomePage, CoursesPage } from "./pages/home";
@@ -78,8 +79,12 @@ export default function App() {
 function AuthedApp(props: { uid: string; isAdmin: boolean; email: string }) {
   const gate = useProfile(props.uid);
   const profile = gate.profile;
-  const [page, setPage] = useState<PageId>("home");
-  const [params, setParams] = useState<NavParams>({});
+  // URL routing: the initial view comes from the current URL, so a refresh
+  // or a pasted deep link lands on the same page after the login gate
+  // (the login page never changes the URL, so the deep link survives it).
+  const [initialRoute] = useState(() => parseRoute(window.location.pathname));
+  const [page, setPage] = useState<PageId>(initialRoute.page);
+  const [params, setParams] = useState<NavParams>(initialRoute.params);
   const [toastMsg, setToastMsg] = useState("");
   const [askOpen, setAskOpen] = useState(false);
   const [showSplash, setShowSplash] = useState(false);
@@ -111,7 +116,25 @@ function AuthedApp(props: { uid: string; isAdmin: boolean; email: string }) {
   const go = useCallback((p: PageId, p2: NavParams = {}) => {
     setPage(p);
     setParams(p2);
+    // Keep the URL in sync with the view (skip a duplicate entry when
+    // navigating to the URL we are already on).
+    const path = routeFor(p, p2);
+    if (window.location.pathname !== path) {
+      window.history.pushState(null, "", path);
+    }
     window.scrollTo(0, 0);
+  }, []);
+
+  // Browser back / forward restores the exact view from the URL.
+  useEffect(() => {
+    const onPop = () => {
+      const r = parseRoute(window.location.pathname);
+      setPage(r.page);
+      setParams(r.params);
+      window.scrollTo(0, 0);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
   }, []);
 
   // Cursor-following blue glow (real site): a soft radial glow tracks the
