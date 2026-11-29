@@ -1,13 +1,14 @@
 // Home + Courses + chapter detail + lecture player.
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   Flame, Trophy, Swords, Play, Megaphone, ChevronRight, BookOpen,
   FileText, Video, ArrowLeft, ArrowRight, Upload, Clock, Search,
   MessageSquare, Sigma, Atom, CircleHelp,
 } from "lucide-react";
 import {
-  greeting, firstName, scoreboardFor, timeAgo, youtubeEmbed, drivePreview,
+  greeting, firstName, scoreboardFor, timeAgo, drivePreview,
   adminAdd, adminUpdate,
   type RecordingRow,
 } from "../firebase";
@@ -19,6 +20,49 @@ function subjectIconEl(subjectId: string, size = 24) {
   if (subjectId === "physics") return <Atom size={size} />;
   if (subjectId === "english") return <BookOpen size={size} />;
   return <Sigma size={size} />;
+}
+
+// Robust YouTube ID extraction, local to the player. (The shared
+// youtubeEmbed in firebase.ts only handles watch / youtu.be / embed —
+// it misses /shorts/, /live/, /v/, music.youtube.com, youtube-nocookie
+// and attribution links, so those lectures fell through to the
+// "isn't a YouTube or Drive link" fallback and opened in a new tab.)
+export function extractYouTubeId(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  let u: URL;
+  try {
+    u = new URL(trimmed.includes("://") ? trimmed : `https://${trimmed}`);
+  } catch {
+    return null;
+  }
+  const host = u.hostname.replace(/^www\./, "");
+  // Attribution links wrap the real URL in a u= param.
+  if (host === "youtube.com" && u.pathname === "/attribution_link") {
+    const inner = u.searchParams.get("u");
+    if (!inner) return null;
+    const decoded = decodeURIComponent(inner);
+    return extractYouTubeId(decoded.startsWith("/") ? `https://www.youtube.com${decoded}` : decoded);
+  }
+  if (host === "youtu.be") {
+    const id = u.pathname.split("/").filter(Boolean)[0];
+    return id && /^[\w-]{6,}$/.test(id) ? id : null;
+  }
+  if (host === "youtube.com" || host === "m.youtube.com" || host === "music.youtube.com" || host === "youtube-nocookie.com") {
+    // Standard watch URLs (incl. music.youtube.com); extra params
+    // (&si=, &t=, &list=, ...) are ignored by searchParams.
+    const v = u.searchParams.get("v");
+    if (v && /^[\w-]{6,}$/.test(v)) return v;
+    // /embed/ID, /shorts/ID, /live/ID, /v/ID
+    const m = u.pathname.match(/^\/(?:embed|shorts|live|v)\/([\w-]{6,})/);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+function youtubeEmbedLocal(url: string): string | null {
+  const id = extractYouTubeId(url);
+  return id ? `https://www.youtube.com/embed/${id}` : null;
 }
 
 export function HomePage() {
@@ -313,6 +357,17 @@ export function ChapterDetail(props: { chapterId: string; onBack: () => void; pl
     if (!props.playRecId) return null;
     return store.recordings.find((r) => r.id === props.playRecId) ?? null;
   });
+  // Theater mode: sidebar hidden while a lecture plays (default on
+  // open). The toggle in the player header brings it back.
+  const [sidebarHidden, setSidebarHidden] = useState(true);
+  useEffect(() => {
+    document.body.classList.toggle("theater", playing !== null && sidebarHidden);
+    return () => document.body.classList.remove("theater");
+  }, [playing, sidebarHidden]);
+  function openLecture(r: RecordingRow) {
+    setSidebarHidden(true);
+    setPlaying(r);
+  }
   const [uploadFor, setUploadFor] = useState<RecordingRow | null>(null);
   const [uploadUrl, setUploadUrl] = useState("");
   const [uploadDur, setUploadDur] = useState("");
@@ -327,6 +382,10 @@ export function ChapterDetail(props: { chapterId: string; onBack: () => void; pl
   const next = siblings.find((s) => s.number === ch.number + 1);
   const done = store.results.some((x) => x.userId === store.profile.id && x.chapterId === ch.id && !x.practice);
   const subject = store.subjects.find((s) => s.id === ch.subjectId);
+  // Embed sources, resolved once per render (local YouTube parser
+  // handles /live/, /shorts/ etc.; Drive preview path unchanged).
+  const ytEmbed = playing?.url ? youtubeEmbedLocal(playing.url) : null;
+  const driveEmbed = playing?.url ? drivePreview(playing.url) : null;
 
   async function saveUpload() {
     if (!uploadFor) return;
@@ -394,7 +453,7 @@ export function ChapterDetail(props: { chapterId: string; onBack: () => void; pl
                   <Upload size={14} /> {r.url ? "Edit link" : "Upload lecture"}
                 </button>
               ) : null}
-              <button className="btn btn-sm" onClick={() => setPlaying(r)}><Play size={14} /> Watch</button>
+              <button className="btn btn-sm" onClick={() => openLecture(r)}><Play size={14} /> Watch</button>
             </div>
           ))}
         </div>
@@ -423,16 +482,19 @@ export function ChapterDetail(props: { chapterId: string; onBack: () => void; pl
         {next ? <button className="btn btn-ghost btn-sm" onClick={() => store.go("courses", { chapter: next.id })}>Next chapter: {next.number}. {next.title} <ArrowRight size={14} /></button> : <span />}
       </div>
 
-      {playing ? (
-        <div className="player-wrap">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-            <strong style={{ color: "#fff" }}>{playing.title} — Ch. {ch.number} {ch.title}</strong>
-            <button className="btn btn-ghost btn-sm" onClick={() => setPlaying(null)}>Close ✕</button>
+      {playing ? createPortal(
+        <div className={`player-wrap${sidebarHidden ? "" : " with-sidebar"}`}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, gap: 10, flexWrap: "wrap" }}>
+            <strong style={{ color: "#fff" }}>{playing.title} — Ch. {ch.number} {ch.title}{playing.duration && playing.duration !== "—" ? ` · ${playing.duration}` : ""}</strong>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button className="btn btn-ghost btn-sm" onClick={() => setSidebarHidden((v) => !v)}>{sidebarHidden ? "Sidebar dikhao" : "Sidebar chhupao"}</button>
+              <button className="btn btn-ghost btn-sm" onClick={() => setPlaying(null)}>Close ✕</button>
+            </div>
           </div>
-          {playing.url && youtubeEmbed(playing.url) ? (
-            <iframe src={youtubeEmbed(playing.url)!} title={playing.title} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen />
-          ) : playing.url && drivePreview(playing.url) ? (
-            <iframe src={drivePreview(playing.url)!} title={playing.title} allow="autoplay" allowFullScreen />
+          {ytEmbed ? (
+            <iframe src={ytEmbed} title={playing.title} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen />
+          ) : driveEmbed ? (
+            <iframe src={driveEmbed} title={playing.title} allow="autoplay" allowFullScreen />
           ) : playing.url ? (
             <div className="card" style={{ flex: 1, display: "grid", placeItems: "center", textAlign: "center" }}>
               <div><strong>This lecture link isn&apos;t a YouTube or Drive link.</strong><p className="sub" style={{ marginTop: 6 }}>Open it directly:</p><a className="btn" style={{ marginTop: 12, textDecoration: "none" }} href={playing.url} target="_blank" rel="noreferrer">Open lecture link</a></div>
@@ -442,7 +504,8 @@ export function ChapterDetail(props: { chapterId: string; onBack: () => void; pl
               <div><strong>Lecture not uploaded yet</strong><p className="sub" style={{ marginTop: 6 }}>The admin adds the link for this recording.</p></div>
             </div>
           )}
-        </div>
+        </div>,
+        document.body,
       ) : null}
 
       {uploadFor ? (

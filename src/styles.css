@@ -240,6 +240,14 @@ p { margin: 0; }
 .practice-row:first-of-type { border-top: 0; }
 .player-wrap { position: fixed; inset: 0; z-index: 150; background: rgba(4, 8, 24, 0.96); display: flex; flex-direction: column; padding: 18px; }
 .player-wrap iframe { flex: 1; width: 100%; border: 0; border-radius: 14px; background: #000; }
+/* Theater mode (lecture playing, sidebar hidden): the sidebar is fully
+   gone — never a half-collapsed strip painted over the video. (Before,
+   .player-wrap lived inside .main's z-index:1 stacking context, so the
+   z-index:5 sidebar painted on top of it and hid the player title.) */
+body.theater .sidebar { display: none; }
+/* Sidebar shown beside the player: the overlay starts after it
+   (sidebar is 250px + 12px left margin on desktop). */
+.player-wrap.with-sidebar { left: 262px; }
 
 /* ---------- practice / test player ---------- */
 .stat-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; }
@@ -396,6 +404,8 @@ p { margin: 0; }
 @media (max-width: 900px) {
   .sidebar { width: 76px; flex-basis: 76px; padding: 14px 8px; }
   .sidebar .nav-item span, .sidebar .subject-row span, .sidebar .logo-row span, .sidebar-user .uinfo, .nav-section { display: none; }
+  /* Collapsed sidebar is 76px + 12px margin — overlay starts after it. */
+  .player-wrap.with-sidebar { left: 88px; }
   .home-grid, .test-layout { grid-template-columns: 1fr; }
   .guild-panel { width: min(320px, 90vw); }
   .main { padding: 0 14px 40px; }
