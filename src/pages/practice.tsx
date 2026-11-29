@@ -40,11 +40,11 @@ export function PracticePage() {
     let total = 0;
     for (const cid of picked) {
       const tests = testsOfChapter(store, cid);
-      total += tests.reduce((a, t) => a + t.questionCount, 0);
+      total += tests.reduce((a, t) => a + questionsOfTest(store, t.id).length, 0);
     }
     return total;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [picked, store.tests]);
+  }, [picked, store.tests, store.questions]);
 
   function bestScoreForChapter(chapterId: string): number | null {
     const rs = myResults.filter((r) => r.chapterId === chapterId && !r.practice);
@@ -116,19 +116,24 @@ export function PracticePage() {
           <strong>Chapters</strong>
           <button className="link-btn" onClick={() => setPicked(subjectChapters.map((c) => c.id))}>Pick all</button>
         </div>
-        <div className="chapter-pick">
-          {subjectChapters.map((c) => {
-            const tests = testsOfChapter(store, c.id);
-            const qc = tests.reduce((a, t) => a + t.questionCount, 0);
-            const sel = picked.includes(c.id);
-            return (
-              <button key={c.id} className={`pick-card ${sel ? "selected" : ""}`} onClick={() => setPicked(sel ? picked.filter((x) => x !== c.id) : [...picked, c.id])}>
-                <div className="t">{c.number}. {c.title}</div>
-                <div className="c">{qc > 0 ? `${qc} questions` : "questions coming soon"}</div>
-              </button>
-            );
-          })}
-        </div>
+        {subjectClasses.map((cls) => (
+          <div key={cls.id} style={{ marginBottom: 12 }}>
+            <div className="sub" style={{ marginBottom: 6, fontWeight: 600 }}>{cls.name}</div>
+            <div className="chapter-pick">
+              {chaptersOfClass(store, cls.id).map((c) => {
+                const tests = testsOfChapter(store, c.id);
+                const qc = tests.reduce((a, t) => a + questionsOfTest(store, t.id).length, 0);
+                const sel = picked.includes(c.id);
+                return (
+                  <button key={c.id} className={`pick-card ${sel ? "selected" : ""}`} onClick={() => setPicked(sel ? picked.filter((x) => x !== c.id) : [...picked, c.id])}>
+                    <div className="t">{c.number}. {c.title}</div>
+                    <div className="c">{qc > 0 ? `${qc} questions` : "questions coming soon"}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
         <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap", marginTop: 16 }}>
           <span className="sub">{picked.length} of {subjectChapters.length} picked · {pickedQuestions} questions</span>
           <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}>
@@ -189,13 +194,14 @@ export function PracticePage() {
                   <div style={{ display: "flex", gap: 8 }}>
                     {tests.map((t) => {
                       const taken = myResults.some((r) => r.testId === t.id && !r.practice);
+                      const realQ = questionsOfTest(store, t.id).length;
                       return (
                         <button key={t.id} className="btn btn-ghost btn-sm" onClick={() => {
                           const qs = questionsOfTest(store, t.id);
                           if (qs.length === 0) { store.toast("Questions for this test are coming soon."); return; }
                           setActive({ test: t, chapterTitle: c.title, questions: qs, mode: "test" });
                         }}>
-                          Test {t.number} {taken ? "· Retake" : "· New"} — {t.questionCount} Q
+                          Test {t.number} {taken ? "· Retake" : "· New"} — {realQ} Q
                         </button>
                       );
                     })}
