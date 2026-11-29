@@ -28,13 +28,17 @@ export function PracticePage() {
   // "Tests taken" and "Average score" counted chapter tests only while
   // "Accuracy" and "questions in all" counted everything, so the header
   // did not reconcile with the list — e.g. 3 tests taken vs 5 rows.)
+  // Accuracy counts unanswered questions as wrong (same rule as the
+  // results screen's "Not answered counts as wrong"), so its denominator
+  // is every question in every attempt — not just the answered ones.
   const testsTaken = myResults.length;
   const avg = myResults.length
     ? Math.round(myResults.reduce((a, r) => a + r.score, 0) / myResults.length)
     : 0;
   const answeredTotal = myResults.reduce((a, r) => a + r.answered, 0);
   const correctTotal = myResults.reduce((a, r) => a + r.correct, 0);
-  const accuracy = answeredTotal ? Math.round((correctTotal / answeredTotal) * 100) : 0;
+  const totalQuestions = myResults.reduce((a, r) => a + r.total, 0);
+  const accuracy = totalQuestions ? Math.round((correctTotal / totalQuestions) * 100) : 0;
   const avgPerQ = answeredTotal ? Math.round(myResults.reduce((a, r) => a + r.timeUsedSec, 0) / answeredTotal) : 0;
 
   // Deep link: start a test directly.
@@ -105,7 +109,7 @@ export function PracticePage() {
       <div className="stat-cards">
         <div className="card"><div className="sub">Tests taken</div><div className="big">{testsTaken}</div><div className="sub">{myResults.reduce((a, r) => a + r.total, 0)} questions in all</div></div>
         <div className="card"><div className="sub">Average score</div><div className="big">{avg}%</div><div className="sub">across every test</div></div>
-        <div className="card"><div className="sub">Accuracy</div><div className="big">{accuracy}%</div><div className="sub">of {answeredTotal} answers</div></div>
+        <div className="card"><div className="sub">Accuracy</div><div className="big">{accuracy}%</div><div className="sub">of {totalQuestions} questions</div></div>
         <div className="card"><div className="sub">Time per question</div><div className="big">{avgPerQ}s</div><div className="sub">on average, you get 1 min</div></div>
       </div>
 
