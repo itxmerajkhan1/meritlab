@@ -270,6 +270,7 @@ function AuthedApp(props: { uid: string; isAdmin: boolean; email: string }) {
             void updateProfileDoc(profile.id, { theme: t });
           }} /> : null}
           {page === "admin" ? <AdminPage /> : null}
+          <CreditFooter />
         </main>
       </div>
 
@@ -409,6 +410,16 @@ function AskModal(props: { onClose: () => void; onPosted: () => void }) {
   );
 }
 
+function CreditFooter() {
+  return (
+    <p style={{ textAlign: "center", color: "var(--muted)", fontSize: 12, lineHeight: 1.6, padding: "18px 12px 4px", margin: 0 }}>
+      PrepLab is a student practice project. All course material, lectures and questions are from MeritLab (
+      <a href="https://physikomatics.com/" target="_blank" rel="noreferrer">physikomatics.com</a>
+      ), shared with thanks to the academy and its teachers.
+    </p>
+  );
+}
+
 function LoginPage() {
   const [mode, setMode] = useState<"in" | "up" | "reset">("in");
   const [name, setName] = useState("");
@@ -468,6 +479,7 @@ function LoginPage() {
         </div>
         <p className="sub" style={{ marginTop: 16, fontSize: 12 }}>Sign in with email and password. New students wait for admin approval before they can enter.</p>
       </div>
+      <div style={{ maxWidth: 420, margin: "14px auto 0" }}><CreditFooter /></div>
     </div>
   );
 }
