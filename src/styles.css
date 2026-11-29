@@ -167,6 +167,23 @@ p { margin: 0; }
 .tab.active { background: var(--accent); color: #fff; border-color: var(--accent); }
 .pill-row { display: flex; gap: 8px; flex-wrap: wrap; }
 
+/* ---------- profile-gate loading ---------- */
+/* The wait state is an animation, not a dead text screen: the PrepLab
+   mark gently pulses (scale + glow) over two shimmering skeleton bars,
+   dark navy on brand. No progress %, no "almost done" — it just waits
+   calmly until the profile arrives (or the 15s timeout offers Retry). */
+.profile-loading { min-height: 100vh; display: grid; place-items: center; background: #0a1128; color: #fff; }
+.profile-loading-inner { text-align: center; padding: 20px; }
+.profile-loading .logo-pulse { display: inline-flex; animation: logo-pulse 1.8s ease-in-out infinite; }
+@keyframes logo-pulse {
+  0%, 100% { transform: scale(1); filter: drop-shadow(0 6px 14px rgba(47, 123, 255, 0.35)); }
+  50% { transform: scale(1.07); filter: drop-shadow(0 6px 26px rgba(47, 123, 255, 0.65)); }
+}
+.skeleton-bar { height: 12px; border-radius: 999px; margin: 12px auto 0;
+  background: linear-gradient(90deg, rgba(148, 163, 255, 0.12) 25%, rgba(148, 163, 255, 0.32) 50%, rgba(148, 163, 255, 0.12) 75%);
+  background-size: 200% 100%; animation: shimmer 1.8s linear infinite; }
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
 /* ---------- login / splash ---------- */
 .login-wrap { min-height: 100vh; display: grid; place-items: center; position: relative; overflow: hidden;
   background: linear-gradient(160deg, #fdf6e3, #e8f0ff 55%, #dbe7ff); color: #0f1b3d; }
@@ -407,7 +424,7 @@ body.theater .sidebar { display: none; }
    shows the outgoing page gone and the incoming one fading up — frames
    019/027/035/051/057. The wrapper in App.tsx remounts on navigation
    (key = page + params) so the animation replays per navigation. */
-.page-enter { animation: page-in 380ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.page-enter { animation: page-in 380ms cubic-bezier(0.22, 1, 0.36, 1) both; will-change: opacity, transform; }
 @keyframes page-in { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
 /* Breadcrumb above the header cards (real site: "Courses › Physics ›
    Crash Course by Sir Rashid"). */
@@ -469,7 +486,11 @@ body.theater .sidebar { display: none; }
 .lec-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .lec-num { width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center; font-weight: 800; font-size: 16px; flex: 0 0 auto; }
 .lec-watch { display: inline-flex; align-items: center; gap: 6px; background: rgba(148, 163, 255, 0.12); color: var(--text);
-  border: 0; border-radius: 999px; padding: 7px 12px; font-size: 12px; font-weight: 600; transition: background 150ms ease, transform 120ms ease; }
+  border: 0; border-radius: 999px; padding: 7px 12px; font-size: 12px; font-weight: 600;
+  /* Press transition is deliberately short (80ms): a normal tap lasts
+     ~100ms, and the old 120ms transition meant the scale-down never
+     reached 0.95 before release — the press read as no feedback. */
+  transition: background 150ms ease, transform 80ms ease-out; }
 .lec-watch:hover { background: rgba(148, 163, 255, 0.22); }
 .lec-watch:active { transform: scale(0.95); }
 .lec-card h3 { font-size: 16px; font-weight: 700; margin: 14px 0 4px; }
@@ -500,7 +521,7 @@ body.theater .sidebar { display: none; }
 .topbar-title { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 14px; color: var(--text);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; animation: fade-slide-in 250ms ease both; }
 @keyframes fade-slide-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
-.tab-fade { animation: tab-fade 300ms ease both; }
+.tab-fade { animation: tab-fade 300ms ease both; will-change: opacity, transform; }
 @keyframes tab-fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 /* Button press feel everywhere (real site's buttons scale slightly). */
 .btn { transition: filter 150ms ease, transform 120ms ease; }

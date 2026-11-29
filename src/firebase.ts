@@ -32,7 +32,7 @@ import {
   updateProfile,
   type User as FirebaseUser,
 } from "firebase/auth";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   SUBJECTS,
   CLASSES,
@@ -316,15 +316,45 @@ function useCollection<T>(path: string, map: (id: string, d: DocumentData) => T)
   return rows;
 }
 
-export function useProfile(uid: string | null): UserProfile | null {
-  const [p, setP] = useState<UserProfile | null>(null);
+export type ProfileGateState = {
+  profile: UserProfile | null;
+  /** "loading" = no snapshot and no error yet; "ready" = doc exists;
+      "missing" = signed in but no users doc; "error" = listener failed. */
+  status: "loading" | "ready" | "missing" | "error";
+  /** True once the first load has taken longer than PROFILE_TIMEOUT_MS
+      with no answer — the UI can then offer a Retry instead of a dead screen. */
+  timedOut: boolean;
+  /** Listener error code, e.g. "permission-denied" — null unless status is "error". */
+  errorCode: string | null;
+  /** Re-subscribe to the profile doc (clears timeout + error). */
+  retry: () => void;
+};
+
+// If Firestore is slow (or the device is offline), the profile gate
+// used to sit on "Setting up your profile…" forever with no way out
+// (the user hit 50s+). After this long with no snapshot and no error,
+// the gate flags it so the UI can offer a Retry.
+const PROFILE_TIMEOUT_MS = 15_000;
+
+export function useProfile(uid: string | null): ProfileGateState {
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [status, setStatus] = useState<ProfileGateState["status"]>("loading");
+  const [timedOut, setTimedOut] = useState(false);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [nonce, setNonce] = useState(0);
   useEffect(() => {
-    setP(null);
+    setProfile(null);
+    setStatus("loading");
+    setTimedOut(false);
+    setErrorCode(null);
     if (!uid) return;
+    const timer = setTimeout(() => setTimedOut(true), PROFILE_TIMEOUT_MS);
     const unsub = onSnapshot(doc(db, "users", uid), (snap) => {
-      if (!snap.exists()) { setP(null); return; }
+      clearTimeout(timer);
+      setTimedOut(false);
+      if (!snap.exists()) { setProfile(null); setStatus("missing"); return; }
       const d = snap.data();
-      setP({
+      setProfile({
         id: snap.id,
         displayName: str(d.displayName, "Student"),
         email: str(d.email),
@@ -338,10 +368,20 @@ export function useProfile(uid: string | null): UserProfile | null {
         showSplash: d.showSplash !== false,
         theme: d.theme === "light" || d.theme === "auto" ? d.theme : "dark",
       });
-    }, () => undefined);
-    return unsub;
-  }, [uid]);
-  return p;
+      setStatus("ready");
+    }, (err) => {
+      // Never swallow listener errors silently: a denied read used to
+      // look exactly like a missing record.
+      clearTimeout(timer);
+      console.error("[firestore] profile listen failed:", err.code, err.message);
+      setProfile(null);
+      setErrorCode(err.code ?? null);
+      setStatus("error");
+    });
+    return () => { clearTimeout(timer); unsub(); };
+  }, [uid, nonce]);
+  const retry = useCallback(() => setNonce((n) => n + 1), []);
+  return { profile, status, timedOut, errorCode, retry };
 }
 
 export function useUsers(): UserProfile[] {

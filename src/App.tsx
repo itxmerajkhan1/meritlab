@@ -76,7 +76,8 @@ export default function App() {
 }
 
 function AuthedApp(props: { uid: string; isAdmin: boolean; email: string }) {
-  const profile = useProfile(props.uid);
+  const gate = useProfile(props.uid);
+  const profile = gate.profile;
   const [page, setPage] = useState<PageId>("home");
   const [params, setParams] = useState<NavParams>({});
   const [toastMsg, setToastMsg] = useState("");
@@ -166,13 +167,43 @@ function AuthedApp(props: { uid: string; isAdmin: boolean; email: string }) {
   }, [profile, props.uid, props.isAdmin, users, subjects, classes, chapters, recordings, files, tests, questions, results, queries, notices, guilds, duels, tug, wall, page, params, go, toast, theme]);
 
   if (!profile) {
+    // Still waiting (under the 15s timeout): a calm loading animation,
+    // not a dead text screen. After the timeout, or on a real failure,
+    // say honestly what happened and offer a way out. (The old screen
+    // claimed "your account record wasn't created" even when the record
+    // existed and the read was just slow.)
+    if (gate.status === "loading" && !gate.timedOut) {
+      return (
+        <div className="profile-loading">
+          <div className="profile-loading-inner">
+            <span className="logo-pulse"><LogoMark size={52} /></span>
+            <div className="skeleton-bar" style={{ width: 180 }} />
+            <div className="skeleton-bar" style={{ width: 120 }} />
+            <p style={{ color: "#93a1c7", fontSize: 13, marginTop: 16 }}>Setting up your profile…</p>
+          </div>
+        </div>
+      );
+    }
+    const title = gate.status === "missing" ? "Account record not found"
+      : gate.status === "error" ? "Couldn't load your profile" : "Still loading…";
+    const msg = gate.status === "missing"
+      ? "Your account record wasn't created. Sign out and sign up again."
+      : gate.status === "error"
+        ? gate.errorCode === "permission-denied"
+          ? "PrepLab couldn't read your profile (permission denied). Try again — if it keeps happening, ask the admin to check your account."
+          : "PrepLab couldn't load your profile — check your connection and try again."
+        : "This is taking longer than usual. Your account is fine; the connection is just slow. You can wait, or try loading it again.";
+    const canRetry = gate.status === "error" || gate.timedOut;
     return (
       <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", background: "#0a1128", color: "#fff" }}>
         <div style={{ textAlign: "center", maxWidth: 420, padding: 20 }}>
           <div style={{ display: "flex", justifyContent: "center", marginBottom: 12 }}><LogoMark /></div>
-          <h2>Setting up your profile…</h2>
-          <p style={{ color: "#93a1c7" }}>If this stays here, your account record wasn&apos;t created. Sign out and sign up again.</p>
-          <button className="btn" style={{ marginTop: 14 }} onClick={() => void fbSignOut()}>Sign out</button>
+          <h2>{title}</h2>
+          <p style={{ color: "#93a1c7", marginTop: 8 }}>{msg}</p>
+          <div style={{ display: "flex", gap: 10, justifyContent: "center", marginTop: 18 }}>
+            {canRetry ? <button className="btn" onClick={gate.retry}>Try again</button> : null}
+            <button className="btn btn-ghost" onClick={() => void fbSignOut()}>Sign out</button>
+          </div>
         </div>
       </div>
     );

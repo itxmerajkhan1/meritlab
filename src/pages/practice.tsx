@@ -23,9 +23,14 @@ export function PracticePage() {
   const [active, setActive] = useState<{ test: TestRow; chapterTitle: string; questions: QuestionRow[]; mode: "test" | "practice" } | null>(null);
 
   const myResults = store.results.filter((r) => r.userId === store.profile.id);
-  const testsTaken = myResults.filter((r) => !r.practice).length;
-  const avg = myResults.filter((r) => !r.practice).length
-    ? Math.round(myResults.filter((r) => !r.practice).reduce((a, r) => a + r.score, 0) / myResults.filter((r) => !r.practice).length)
+  // Header stats count EVERY attempt (chapter tests + custom practice) —
+  // the same set the Recent results list below draws from. (Previously
+  // "Tests taken" and "Average score" counted chapter tests only while
+  // "Accuracy" and "questions in all" counted everything, so the header
+  // did not reconcile with the list — e.g. 3 tests taken vs 5 rows.)
+  const testsTaken = myResults.length;
+  const avg = myResults.length
+    ? Math.round(myResults.reduce((a, r) => a + r.score, 0) / myResults.length)
     : 0;
   const answeredTotal = myResults.reduce((a, r) => a + r.answered, 0);
   const correctTotal = myResults.reduce((a, r) => a + r.correct, 0);
@@ -144,8 +149,11 @@ export function PracticePage() {
           <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}>
             <input type="checkbox" checked={timerOn} onChange={(e) => setTimerOn(e.target.checked)} /> Timer (a minute a question)
           </label>
+          {/* The button label shows what the test WILL contain: with no
+              chapters picked that is 0 — the old Math.max(1, …) floor
+              printed "1 questions · 1 min" on a disabled button. */}
           <button className="btn" disabled={picked.length === 0} onClick={startCustom}>
-            Make a test <ArrowRight size={16} /> · {Math.min(qCount, Math.max(1, pickedQuestions))} questions · {Math.min(qCount, Math.max(1, pickedQuestions))} min
+            Make a test <ArrowRight size={16} /> · {picked.length === 0 ? 0 : Math.min(qCount, pickedQuestions)} questions · {picked.length === 0 ? 0 : Math.min(qCount, pickedQuestions)} min
           </button>
         </div>
         {!timerOn ? <p className="sub" style={{ marginTop: 8 }}>Timer off — take as long as you like. Still practice only, no points.</p> : null}

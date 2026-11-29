@@ -1,6 +1,6 @@
 // Home + Courses + chapter detail + lecture player.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   Flame, Trophy, Swords, Play, Megaphone, ChevronRight, BookOpen,
@@ -440,16 +440,30 @@ export function ChapterDetail(props: { chapterId: string; onBack: () => void; pl
   const [uploadDur, setUploadDur] = useState("");
   const [saving, setSaving] = useState(false);
   // Sliding tab indicator: measures the active pill and glides to it.
+  // ROOT CAUSE of the snap: the old code measured in a post-paint
+  // useEffect and carried an inline `transition: "none"` override tied
+  // to the mount state (indicator.width === 0) — the position update
+  // could land in the same frame batch as the tab switch with the
+  // transition suppressed, so the pill jumped instead of gliding.
+  // Now: measured synchronously in useLayoutEffect (before paint, so
+  // the position is correct in the same commit as the tab switch), the
+  // transition lives inline and is UNCONDITIONAL, and the indicator
+  // starts invisible (opacity 0) until the first measurement lands —
+  // no "none" override anywhere. The pill element persists across tab
+  // switches, so its transform change always runs the 320ms glide.
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const [indicator, setIndicator] = useState({ left: 0, width: 0 });
+  const [indicator, setIndicator] = useState({ left: 0, width: 0, ready: false });
+  useLayoutEffect(() => {
+    const el = tabRefs.current[tab === "rec" ? 0 : 1];
+    if (el) setIndicator({ left: el.offsetLeft, width: el.offsetWidth, ready: true });
+  }, [tab]);
   useEffect(() => {
-    const measure = () => {
+    const onResize = () => {
       const el = tabRefs.current[tab === "rec" ? 0 : 1];
-      if (el) setIndicator({ left: el.offsetLeft, width: el.offsetWidth });
+      if (el) setIndicator({ left: el.offsetLeft, width: el.offsetWidth, ready: true });
     };
-    measure();
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
   }, [tab]);
   if (!ch) return null;
   const cls = classOf(store, ch.classId);
@@ -507,7 +521,12 @@ export function ChapterDetail(props: { chapterId: string; onBack: () => void; pl
       </div>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginTop: 18 }}>
         <div className="seg-tabs">
-          <span className="seg-indicator" style={{ transform: `translateX(${indicator.left}px)`, width: indicator.width, transition: indicator.width === 0 ? "none" : undefined }} />
+          <span className="seg-indicator" style={{
+            transform: `translateX(${indicator.left}px)`, width: indicator.width,
+            opacity: indicator.ready ? 1 : 0,
+            transition: "transform 320ms cubic-bezier(0.22, 1, 0.36, 1), width 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease",
+            willChange: "transform, width",
+          }} />
           <button ref={(el) => { tabRefs.current[0] = el; }} className={`seg-tab ${tab === "rec" ? "active" : ""}`} onClick={() => setTab("rec")}><Video size={15} /> Recordings <span className="cnt">{recordingsOfChapter(store, ch.id).length}</span></button>
           <button ref={(el) => { tabRefs.current[1] = el; }} className={`seg-tab ${tab === "practice" ? "active" : ""}`} onClick={() => setTab("practice")}><FileText size={15} /> Practice <span className="cnt">{files.length}</span></button>
         </div>
