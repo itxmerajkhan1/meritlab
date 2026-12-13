@@ -17,7 +17,9 @@ rules_version = '2';
 // - guilds/{id}       — guilds (signed-in read; members/admin write)
 // - duels/{id}        — duel challenges (participants + admin)
 // - tugMatches/{id}   — live Tug of War matches (players + admin)
-// - settings/{docId}  — wall content, general settings (admin write)
+// - settings/{docId}  — wall content, general settings (admin write);
+//                       settings/guildWars holds the Guild Wars weekly
+//                       rollover record (any signed-in client settles)
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -147,7 +149,13 @@ service cloud.firestore {
         || (isSignedIn()
             && request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(['members'])
-            && request.resource.data.members.size() <= 5);
+            && request.resource.data.members.size() <= 5)
+        // Guild Wars weekly rollover: the settling client increments
+        // the winning guild's win count by exactly one.
+        || (isSignedIn()
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['wins'])
+            && request.resource.data.wins == resource.data.wins + 1);
       allow delete: if isAdmin();
     }
 
@@ -183,6 +191,25 @@ service cloud.firestore {
       allow get: if isSignedIn();
       allow list: if isAdmin();
       allow create, update, delete: if isAdmin();
+      // Wall of Shame tomato counter: any signed-in student may throw a
+      // tomato, which writes ONLY settings/wall.tomatoes. Everything
+      // else in settings stays admin-only.
+      allow create: if isSignedIn() && docId == 'wall'
+        && request.resource.data.keys().hasOnly(['tomatoes']);
+      allow update: if isSignedIn() && docId == 'wall'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['tomatoes']);
+      // Guild Wars weekly rollover record: the first signed-in client
+      // of a new week writes ONLY the settlement fields (winner,
+      // contributors, cumulative +100 awards). Idempotency is enforced
+      // by the app transaction checking settledWeekKey.
+      allow create: if isSignedIn() && docId == 'guildWars'
+        && request.resource.data.keys().hasOnly(
+             ['settledWeekKey', 'lastWeekGuildId', 'lastWeekGuildName',
+              'lastWeekScore', 'lastWeekContributors', 'awards', 'updatedAtMs']);
+      allow update: if isSignedIn() && docId == 'guildWars'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
+             ['settledWeekKey', 'lastWeekGuildId', 'lastWeekGuildName',
+              'lastWeekScore', 'lastWeekContributors', 'awards', 'updatedAtMs']);
     }
 
     // ---------- default deny ----------

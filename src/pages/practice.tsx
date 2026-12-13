@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   ClipboardList, Swords, Zap, ChevronDown, ChevronUp, Play, Users,
-  Trophy, Clock, Search, Shuffle, ArrowRight,
+  Trophy, Clock, Search, Shuffle, ArrowRight, Star, CheckCircle2, Circle,
 } from "lucide-react";
 import {
   rankName, timeAgo, createDuel, updateDuel, createTugMatch,
@@ -11,13 +11,14 @@ import {
   useTestQuestions, type TestRow, type QuestionRow,
 } from "../firebase";
 import { useStore, chaptersOfClass, testsOfChapter, chapterOf, userById } from "../store";
-import { Avatar, Chip, EmptyState, Modal, Ring } from "../ui";
+import { Avatar, Chip, EmptyState, Modal, Ring, Toggle } from "../ui";
 import { TestPlayer } from "./testplayer";
 
 export function PracticePage() {
   const store = useStore();
   const testParam = store.params.test;
   const [subject, setSubject] = useState("maths");
+  const [statusFilter, setStatusFilter] = useState<"all" | "new" | "attempted">("all");
   const [picked, setPicked] = useState<string[]>([]);
   const [qCount, setQCount] = useState(25);
   const [timerOn, setTimerOn] = useState(true);
@@ -124,7 +125,12 @@ export function PracticePage() {
     <div className="page">
       <div className="page-head">
         <h1>Practice tests</h1>
-        <p className="sub">Timed chapter tests, a minute a question. Your best scores build your rank in each chapter, from Rookie to Master.</p>
+        <p>Timed, scored chapter tests — a minute a question, 4 points per right answer. Points feed your leaderboard rank, and your best score in each chapter builds your chapter rank, from Rookie to Master.</p>
+        <div className="stat-pills">
+          <span className="stat-pill"><ClipboardList size={15} /> <strong>{testsTaken}</strong> tests taken</span>
+          <span className="stat-pill"><Star size={15} /> <strong>{myResults.filter((r) => !r.practice).reduce((a, r) => a + r.pointsEarned, 0)}</strong> test points</span>
+          <span className="stat-pill"><Trophy size={15} /> <strong>{avg}%</strong> average score</span>
+        </div>
       </div>
       <div className="tabs" style={{ marginBottom: 16 }}>
         {store.subjects.filter((s) => s.id !== "general-maths").map((s) => (
@@ -176,7 +182,7 @@ export function PracticePage() {
             <strong>{Math.min(qCount, Math.max(5, pickedQuestions || 25))}</strong>
           </label>
           <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}>
-            <input type="checkbox" checked={timerOn} onChange={(e) => setTimerOn(e.target.checked)} /> Timer (a minute a question)
+            <Toggle on={timerOn} onChange={setTimerOn} label="Timer (a minute a question)" /> Timer (a minute a question)
           </label>
           {/* The button label shows what the test WILL contain: with no
               chapters picked that is 0 — the old Math.max(1, …) floor
@@ -214,45 +220,73 @@ export function PracticePage() {
         ))}
       </div>
 
-      <div className="section-head"><h2>Chapters</h2><p>Open a chapter to see its tests and your results</p></div>
-      {subjectClasses.map((cls) => (
-        <div key={cls.id} style={{ marginBottom: 18 }}>
-          <h3 style={{ fontSize: 15, marginBottom: 8 }}>{cls.name}</h3>
-          {chaptersOfClass(store, cls.id).map((c) => {
-            // Only tests with real attached questions are playable — the
-            // seed leaves empty placeholder tests behind (e.g. Maths
-            // Aftab Ch.4 Tests 2–5); showing them as "0 Q" rows looks
-            // broken, so they are hidden here (the admin still sees them
-            // in Admin → Content). Playability comes from the stored
-            // questionCount, kept true by attach + the Admin recount.
-            const tests = testsOfChapter(store, c.id).filter((t) => t.questionCount > 0);
-            const best = (() => {
-              const rs = myResults.filter((r) => r.chapterId === c.id && !r.practice);
-              return rs.length ? Math.max(...rs.map((r) => r.score)) : null;
-            })();
-            return (
-              <div key={c.id} className="card" style={{ marginBottom: 10, padding: "14px 18px" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                  <div><strong>{c.number}. {c.title}</strong><p className="sub">{tests.length} test{tests.length === 1 ? "" : "s"} · {best == null ? "Not started" : `best ${best}% · ${rankName(best)}`}</p></div>
-                  <div style={{ display: "flex", gap: 8 }}>
-                    {tests.map((t) => {
-                      const taken = myResults.some((r) => r.testId === t.id && !r.practice);
-                      const realQ = t.questionCount;
-                      return (
-                        <button key={t.id} className="btn btn-ghost btn-sm" onClick={() => {
-                          setPendingTest({ test: t, chapterTitle: c.title });
-                        }}>
-                          Test {t.number}{t.label ? ` · ${t.label}` : ""} {taken ? "· Retake" : "· New"} — {realQ} Q
+      <div className="section-head"><h2>Chapter tests</h2><p>Timed and scored — points feed your rank</p></div>
+      <div className="filter-bar">
+        {([["all", "All tests"], ["new", "Not attempted"], ["attempted", "Attempted"]] as const).map(([id, label]) => (
+          <button key={id} className={`tab ${statusFilter === id ? "active" : ""}`} onClick={() => setStatusFilter(id)}>{label}</button>
+        ))}
+      </div>
+      {subjectClasses.map((cls) => {
+        // Only tests with real attached questions are playable — the
+        // seed leaves empty placeholder tests behind (e.g. Maths
+        // Aftab Ch.4 Tests 2–5); showing them as "0 Q" rows looks
+        // broken, so they are hidden here (the admin still sees them
+        // in Admin → Content). Playability comes from the stored
+        // questionCount, kept true by attach + the Admin recount.
+        const classTests = chaptersOfClass(store, cls.id).flatMap((c) =>
+          testsOfChapter(store, c.id).filter((t) => t.questionCount > 0).map((t) => ({ test: t, chapter: c })));
+        const visible = classTests.filter(({ test }) => {
+          const attempted = myResults.some((r) => r.testId === test.id && !r.practice);
+          return statusFilter === "all" ? true : statusFilter === "attempted" ? attempted : !attempted;
+        });
+        const comingSoon = chaptersOfClass(store, cls.id)
+          .filter((c) => testsOfChapter(store, c.id).every((t) => t.questionCount === 0));
+        return (
+          <div key={cls.id} style={{ marginBottom: 22 }}>
+            <h3 style={{ fontSize: 16, marginBottom: 10 }}>{cls.name}</h3>
+            {visible.length === 0 ? (
+              <div className="card"><EmptyState icon={<ClipboardList size={24} />} title={statusFilter === "attempted" ? "No attempted tests here yet" : statusFilter === "new" ? "Every test here has been attempted" : "No tests with questions yet"} sub="Tests appear here as soon as their question bank is attached." /></div>
+            ) : (
+              <div className="test-cards">
+                {visible.map(({ test: t, chapter: c }) => {
+                  const attempts = myResults.filter((r) => r.testId === t.id && !r.practice);
+                  const best = attempts.length ? Math.max(...attempts.map((r) => r.score)) : null;
+                  return (
+                    <div key={t.id} className="test-card">
+                      <div className="tc-top">
+                        <Chip tone="blue">{store.subjects.find((x) => x.id === subject)?.name}</Chip>
+                        {best != null
+                          ? <Chip tone="green"><CheckCircle2 size={11} /> Attempted</Chip>
+                          : <Chip tone="grey"><Circle size={11} /> Not attempted</Chip>}
+                      </div>
+                      <div className="tc-title">Ch. {c.number} — {c.title}</div>
+                      <div className="sub">Test {t.number}{t.label ? ` · ${t.label}` : ""} · {rankName(best)}</div>
+                      <div className="tc-meta">
+                        <span><ClipboardList size={13} /> {t.questionCount} questions</span>
+                        <span><Clock size={13} /> {t.minutes} min</span>
+                        <span><Star size={13} /> {t.questionCount * 4} points</span>
+                      </div>
+                      <div className="tc-foot">
+                        <span className="sub" style={{ flex: 1 }}>
+                          {best != null ? `Best ${best}% · ${attempts.length} attempt${attempts.length === 1 ? "" : "s"}` : "No attempts yet"}
+                        </span>
+                        <button className="btn btn-sm" onClick={() => setPendingTest({ test: t, chapterTitle: c.title })}>
+                          <Play size={13} /> {best != null ? "Retake" : "Start"}
                         </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-            );
-          })}
-        </div>
-      ))}
+            )}
+            {comingSoon.length > 0 ? (
+              <p className="sub" style={{ marginTop: 10 }}>
+                Questions coming soon: {comingSoon.map((c) => `Ch. ${c.number} ${c.title}`).join(" · ")}
+              </p>
+            ) : null}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -370,6 +404,13 @@ export function DuelsPage() {
         </div>
       </div>
 
+      <div className="stat-cards" style={{ marginBottom: 16 }}>
+        <div className="card"><div className="sub">Duels played</div><div className="big">{myDuels.filter((d) => d.status === "done").length}</div><div className="sub">{pending.length} still open</div></div>
+        <div className="card"><div className="sub">Won</div><div className="big">{myDuels.filter((d) => d.status === "done" && d.winnerId === me.id).length}</div><div className="sub">+50 points each</div></div>
+        <div className="card"><div className="sub">Lost</div><div className="big">{myDuels.filter((d) => d.status === "done" && d.winnerId && d.winnerId !== me.id).length}</div><div className="sub">−20 points each</div></div>
+        <div className="card"><div className="sub">Waiting</div><div className="big">{theirMove.length}</div><div className="sub">challenges on you</div></div>
+      </div>
+
       <div className="card" style={{ marginBottom: 16 }}>
         <button className="link-btn" style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 15, color: "var(--text)" }} onClick={() => setShowHow(!showHow)}>
           How duels work {showHow ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
@@ -408,6 +449,22 @@ export function DuelsPage() {
             </div>
           );
         })}
+      </div>
+
+      <div className="section-head"><h2>People to challenge</h2><p>Pick a classmate and a test</p></div>
+      <div className="card">
+        {store.users.filter((u) => u.id !== me.id && u.status === "approved").length === 0 ? (
+          <EmptyState icon={<Users size={26} />} title="No classmates yet" sub="Approved classmates will appear here to challenge." />
+        ) : store.users.filter((u) => u.id !== me.id && u.status === "approved").slice(0, 8).map((u) => (
+          <div className="user-row" key={u.id}>
+            <Avatar name={u.displayName} photoUrl={u.photoUrl} size={38} />
+            <div style={{ flex: 1 }}>
+              <strong style={{ fontSize: 14 }}>{u.displayName}</strong>
+              <p className="sub">{Date.now() - u.lastSeen < 5 * 60_000 ? "Online now" : "Classmate"}</p>
+            </div>
+            <button className="btn btn-sm" onClick={() => { setOppId(u.id); setShowChallenge(true); }}><Swords size={13} /> Challenge</button>
+          </div>
+        ))}
       </div>
 
       <div className="section-head"><h2>Finished duels</h2></div>
@@ -520,11 +577,15 @@ export function TugPage() {
         <h1>Tug of War</h1>
         <p className="sub">Play a classmate live. You both get the same question, and the first right answer pulls the rope your way.</p>
       </div>
-      <div className="card" style={{ display: "flex", gap: 18, alignItems: "center", flexWrap: "wrap" }}>
-        <span style={{ fontSize: 22, fontWeight: 800 }}>{won} <span className="sub" style={{ fontSize: 13 }}>Won</span></span>
-        <span style={{ fontSize: 22, fontWeight: 800 }}>{lost} <span className="sub" style={{ fontSize: 13 }}>Lost</span></span>
-        <span style={{ fontSize: 22, fontWeight: 800 }}>{drawn} <span className="sub" style={{ fontSize: 13 }}>Drawn</span></span>
-        <span className="sub" style={{ marginLeft: "auto" }}>A win is worth 50 points on the leaderboard and a loss costs 10.</span>
+      <div className="card">
+        <div style={{ display: "flex", gap: 18, alignItems: "center", flexWrap: "wrap" }}>
+          <span style={{ fontSize: 26, fontWeight: 700 }}>{won} <span className="sub" style={{ fontSize: 13 }}>Won</span></span>
+          <span style={{ fontSize: 26, fontWeight: 700 }}>{lost} <span className="sub" style={{ fontSize: 13 }}>Lost</span></span>
+          <span style={{ fontSize: 26, fontWeight: 700 }}>{drawn} <span className="sub" style={{ fontSize: 13 }}>Drawn</span></span>
+          <span className="sub" style={{ marginLeft: "auto" }}>A win is worth 50 points on the leaderboard and a loss costs 10.</span>
+        </div>
+        <div className="rope-bar" aria-hidden><span className="rope-marker" style={{ left: "50%" }} /></div>
+        <p className="sub" style={{ textAlign: "center" }}>You both get the same question at the same time. The first right answer pulls the rope your way — pull it all the way to your side to win the round.</p>
       </div>
 
       <div className="section-head"><h2>Online now</h2><button className="link-btn" onClick={() => store.go("online")}>Who&apos;s online ›</button></div>

@@ -4,8 +4,8 @@
 
 import { useEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { X, Sigma, Atom, Calculator, BookOpen } from "lucide-react";
-import { avatarColor, initials } from "./firebase";
+import { X, Sigma, Atom, Calculator, BookOpen, Crown, ShieldCheck, Sparkles } from "lucide-react";
+import { avatarColor, initials, type UserProfile } from "./firebase";
 
 export function Modal(props: {
   title: string;
@@ -77,20 +77,58 @@ export function EmptyState(props: { icon: ReactNode; title: string; sub?: string
   );
 }
 
-export function Chip(props: { children: ReactNode; tone?: "blue" | "green" | "red" | "yellow" | "grey" }) {
+export function Chip(props: { children: ReactNode; tone?: "blue" | "green" | "red" | "yellow" | "grey" | "violet" }) {
   return <span className={`chip chip-${props.tone ?? "grey"}`}>{props.children}</span>;
+}
+
+// Subject colour tiles (reference portal): Maths blue, Physics
+// red/pink, English amber, Basic/General Maths teal. The seeded
+// subject rows store color names (blue/red/yellow/grey); the tile
+// colours are resolved here so no data migration is needed.
+export function subjectTileColor(color: string): string {
+  if (color === "red") return "#ff375f";
+  if (color === "yellow") return "#ff9500";
+  if (color === "grey") return "#0d9488";
+  return "#0071e3";
 }
 
 export function SubjectIcon(props: { icon: string; color: string; size?: number }) {
   const size = props.size ?? 18;
-  const bg =
-    props.color === "blue" ? "#2f7bff" : props.color === "red" ? "#e5484d" : props.color === "yellow" ? "#f2c200" : "#64748b";
-  const fg = props.color === "yellow" ? "#1a1a1a" : "#fff";
   // Real outline icons (Lucide) — never text/emoji glyphs.
   const Icon = props.icon === "sigma" ? Sigma : props.icon === "atom" ? Atom : props.icon === "calculator" ? Calculator : BookOpen;
   return (
-    <span className="subject-icon" style={{ width: size + 14, height: size + 14, background: bg, color: fg }}>
+    <span className="subject-icon" style={{ width: size + 14, height: size + 14, background: subjectTileColor(props.color), color: "#fff" }}>
       <Icon size={size} />
     </span>
+  );
+}
+
+// Role badge (Owner / Admin) shown next to names across the portal.
+// The portal owner is the admin account; other admins read "Admin".
+export function RoleBadge(props: { user: Pick<UserProfile, "role" | "displayName"> | undefined }) {
+  const u = props.user;
+  if (!u || u.role !== "admin") return null;
+  const owner = u.displayName === "Meraj Khan";
+  return (
+    <span className={`chip ${owner ? "chip-violet" : "chip-blue"}`}>
+      {owner ? <Crown size={11} /> : <ShieldCheck size={11} />} {owner ? "Owner" : "Admin"}
+    </span>
+  );
+}
+
+// Earned-title badge from a student's best chapter-test score
+// (rankName in firebase.ts). Hidden until they have a real result.
+export function TitleBadge(props: { title: string | null }) {
+  if (!props.title || props.title === "Not started") return null;
+  return <span className="chip chip-yellow"><Sparkles size={11} /> {props.title}</span>;
+}
+
+// iOS-style switch (#34C759 when on).
+export function Toggle(props: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <button type="button" role="switch" aria-checked={props.on} aria-label={props.label}
+      className={`toggle ${props.on ? "on" : ""}`} onClick={() => props.onChange(!props.on)}>
+      <span className="knob" />
+    </button>
   );
 }

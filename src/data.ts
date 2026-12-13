@@ -322,7 +322,7 @@ export const QUERY_SEEDS: QuerySeed[] = [
 
 export const DEFAULT_WALL = {
   sign: "NO SKIPPING CLASS",
-  intro: "not seen for 3 days or more, one visit to the portal and you're off the wall.",
+  intro: "not seen for 3 days or more. one visit to the portal and you're off the wall.",
   notes: ["where r u??"],
   newspaperHeadline: "ZEESHAN: “NUST JAANE KA KHWAB DEKHTE HI SO GAYE”",
   newspaperBody: "Last seen 19 Nov, 10:29 am. Weather: cloudy with a chance of tests. Tomato watch: the wall is armed. On thin ice: show up, or the poster goes up.",

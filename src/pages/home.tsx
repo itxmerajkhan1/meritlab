@@ -1,11 +1,11 @@
-// Home + Courses + chapter detail + lecture player.
+// Home + Courses + subject/class/chapter detail + lecture player modal.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   Flame, Trophy, Swords, Play, Megaphone, ChevronRight, BookOpen,
   FileText, Video, ArrowLeft, ArrowRight, Upload, MessageSquare, Sigma, Atom, CircleHelp,
-  CheckCircle2, ExternalLink,
+  CheckCircle2, ExternalLink, Search, Maximize, X, Star, ClipboardList, Layers,
 } from "lucide-react";
 import {
   greeting, firstName, scoreboardFor, timeAgo, drivePreview,
@@ -13,26 +13,13 @@ import {
   type RecordingRow,
 } from "../firebase";
 import { useStore, chaptersOfClass, recordingsOfChapter, filesOfChapter, testsOfChapter, classOf, chapterOf, type Store } from "../store";
-import { Avatar, Chip, EmptyState, Modal, Ring, SubjectIcon } from "../ui";
+import { Avatar, Chip, EmptyState, Modal, Ring, SubjectIcon, subjectTileColor } from "../ui";
 
 // Real outline subject icon (Lucide) for the blue class cards.
 function subjectIconEl(subjectId: string, size = 24) {
   if (subjectId === "physics") return <Atom size={size} />;
   if (subjectId === "english") return <BookOpen size={size} />;
   return <Sigma size={size} />;
-}
-
-// Subject colour as a hex value (same map as SubjectIcon in ui.tsx).
-// The real site tints per-subject chrome with it: the class progress bar,
-// the chapter number circles and the lecture number squares.
-function subjectHex(color: string): string {
-  if (color === "red") return "#e5484d";
-  if (color === "yellow") return "#f2c200";
-  if (color === "grey") return "#64748b";
-  return "#2f7bff";
-}
-function subjectFg(color: string): string {
-  return color === "yellow" ? "#1a1a1a" : "#fff";
 }
 
 // Class avatar initials from the class name's first two words — this is
@@ -51,6 +38,22 @@ function classInitials(name: string): string {
 // chapters where this holds, over the class's real chapter total.
 function chapterCompleted(store: Store, chapterId: string): boolean {
   return store.results.some((x) => x.userId === store.profile.id && x.chapterId === chapterId && !x.practice);
+}
+
+// Sum recording durations ("1 h 40 min", "58 min") for chapter cards.
+// Unparseable placeholders ("—") are skipped; returns "" when unknown.
+function totalDuration(recs: RecordingRow[]): string {
+  let mins = 0;
+  for (const r of recs) {
+    const h = r.duration.match(/(\d+)\s*h/);
+    const m = r.duration.match(/(\d+)\s*min/);
+    if (h) mins += Number(h[1]) * 60;
+    if (m) mins += Number(m[1]);
+  }
+  if (mins === 0) return "";
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return h > 0 ? (m > 0 ? `${h} h ${m} min` : `${h} h`) : `${m} min`;
 }
 
 // Mini YouTube-style badge (red rounded square, white play triangle) for
@@ -121,7 +124,9 @@ export function HomePage() {
   const avg = myResults.length
     ? Math.round(myResults.reduce((a, r) => a + r.score, 0) / myResults.length)
     : 0;
-  const usersSorted = [...store.users].sort((a, b) => scoreboardFor(b.id, store.results, store.duels, store.tug).points - scoreboardFor(a.id, store.results, store.duels, store.tug).points);
+  const board = scoreboardFor(me.id, store.results, store.duels, store.tug, store.guildWar.awards[me.id] ?? 0);
+  const usersSorted = [...store.users].filter((u) => u.status === "approved")
+    .sort((a, b) => scoreboardFor(b.id, store.results, store.duels, store.tug, store.guildWar.awards[b.id] ?? 0).points - scoreboardFor(a.id, store.results, store.duels, store.tug, store.guildWar.awards[a.id] ?? 0).points);
   const myPlace = usersSorted.findIndex((u) => u.id === me.id) + 1;
   const latestRec = [...store.recordings].sort((a, b) => b.number - a.number)[0];
   const latestChapter = latestRec ? chapterOf(store, latestRec.chapterId) : undefined;
@@ -140,17 +145,38 @@ export function HomePage() {
   const takenTestIds = new Set(myResults.filter((r) => !r.practice).map((r) => r.testId));
   const newClasses = [...store.recordings].slice(0, 4);
 
+  // Resume card: the chapter of the student's most recent real test
+  // result; before any result, the newest lecture's chapter. Progress
+  // shown is the real best score in that chapter — never invented.
+  const resume = useMemo(() => {
+    const last = [...myResults].filter((r) => !r.practice).sort((a, b) => b.createdAt - a.createdAt)[0];
+    const chapterId = last?.chapterId ?? latestRec?.chapterId;
+    if (!chapterId) return null;
+    const ch = chapterOf(store, chapterId);
+    if (!ch) return null;
+    const cls = classOf(store, ch.classId);
+    const best = myResults.filter((r) => r.chapterId === ch.id && !r.practice);
+    return {
+      chapter: ch, cls,
+      bestPct: best.length ? Math.max(...best.map((r) => r.score)) : null,
+      recs: recordingsOfChapter(store, ch.id).length,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [store.results, store.chapters, store.classes, store.recordings]);
+
   return (
     <div className="page">
       <div className="page-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
         <div>
           <div className="date-line">{dateLine}</div>
           <h1 className="greeting">{greeting(firstName(me.displayName))}</h1>
-          <p className="sub">You&apos;re all caught up. Pick up where you left off.</p>
+          <p className="sub" style={{ fontSize: 16 }}>You&apos;re all caught up. Pick up where you left off.</p>
         </div>
         <div className="head-actions">
           <button className="btn btn-ghost" onClick={store.openAsk}><CircleHelp size={16} /> Ask a question</button>
-          <button className="btn btn-ghost" onClick={() => store.go("courses")}>Courses <ArrowRight size={16} /></button>
+          <button className="btn" onClick={() => resume ? store.go("courses", { chapter: resume.chapter.id }) : store.go("courses")}>
+            Continue learning <ArrowRight size={16} />
+          </button>
         </div>
       </div>
 
@@ -165,7 +191,7 @@ export function HomePage() {
               <p className="hero-sub" style={{ marginTop: 18 }}>{latestClass.subjectId === "maths" ? "Mathematics" : latestClass.subjectId === "physics" ? "Physics" : "English"} · {latestClass.name}</p>
               <h2>Lecture {latestRec.number}</h2>
               <p className="hero-sub">Ch. {latestChapter?.number} · {latestChapter?.title}{latestRec.title.startsWith("Lecture") ? "" : ` — ${latestRec.title}`}</p>
-              <div style={{ display: "flex", gap: 10, marginTop: 18, position: "relative", zIndex: 1 }}>
+              <div style={{ display: "flex", gap: 10, marginTop: 18, position: "relative", zIndex: 1, flexWrap: "wrap" }}>
                 <button className="btn" onClick={() => store.go("courses", { play: latestRec.id })}><Play size={16} /> Watch</button>
                 <button className="btn btn-ghost" onClick={() => store.go("courses", { chapter: latestRec.chapterId })}>Open chapter</button>
               </div>
@@ -177,20 +203,39 @@ export function HomePage() {
           <div className="grid" style={{ gridTemplateColumns: "1fr 1fr", marginTop: 16 }}>
             <div className="card stat-card">
               <Ring pct={Math.min(100, (testsThisWeek / 5) * 100)} size={76} label={`${testsThisWeek} of 5`} sub="this week" />
-              <div><div className="big" style={{ fontSize: 20, fontWeight: 800 }}>Tests this week</div><div className="sub">Goal: 5 tests a week</div></div>
+              <div><div className="big">Tests this week</div><div className="sub">Goal: 5 tests a week</div></div>
             </div>
             <div className="card stat-card">
               <Ring pct={avg} size={76} label={`${avg}%`} sub="average" color="var(--green)" />
-              <div><div className="big" style={{ fontSize: 20, fontWeight: 800 }}>Average score</div><div className="sub">Across every test</div></div>
+              <div><div className="big">Average score</div><div className="sub">Across every test</div></div>
             </div>
           </div>
+
+          {resume ? (
+            <>
+              <div className="section-head"><h2>Continue learning</h2><button className="link-btn" onClick={() => store.go("courses")}>All courses ›</button></div>
+              <div className="card" style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
+                <span className="chapter-num" style={{ width: 48, height: 48, borderRadius: 14, fontSize: 18, background: subjectTileColor(store.subjects.find((s) => s.id === resume.chapter.subjectId)?.color ?? "blue"), color: "#fff" }}>
+                  {resume.chapter.number}
+                </span>
+                <div style={{ flex: 1, minWidth: 200 }}>
+                  <strong style={{ fontSize: 16.5 }}>Ch. {resume.chapter.number} — {resume.chapter.title}</strong>
+                  <p className="sub">{resume.cls?.name} · {resume.recs} recordings{resume.bestPct != null ? ` · best score ${resume.bestPct}%` : " · not started yet"}</p>
+                  <div className="progress" style={{ marginTop: 10 }}>
+                    <div style={{ width: `${resume.bestPct ?? 0}%` }} />
+                  </div>
+                </div>
+                <button className="btn btn-sm" onClick={() => store.go("courses", { chapter: resume.chapter.id })}>Resume <ArrowRight size={14} /></button>
+              </div>
+            </>
+          ) : null}
 
           <div className="section-head"><h2>Keep practising</h2><button className="link-btn" onClick={() => store.go("practice")}>All tests ›</button></div>
           {nextTest ? (
             <div className="card">
               <Chip tone="blue">Up next · Ch. {nextTest.chapter.number} · {takenTestIds.has(nextTest.test.id) ? "Taken" : "Not started"}</Chip>
               <h3 style={{ fontSize: 22, margin: "10px 0 6px" }}>{nextTest.chapter.title} — Test {nextTest.test.number}</h3>
-              <p className="sub">{nextTest.realQ} questions · {nextTest.test.minutes} minutes</p>
+              <p className="sub">{nextTest.realQ} questions · {nextTest.test.minutes} minutes · {nextTest.realQ * 4} points</p>
               <button className="btn" style={{ marginTop: 14 }} onClick={() => store.go("practice", { test: nextTest.test.id })}>Take this test →</button>
             </div>
           ) : (
@@ -239,27 +284,61 @@ export function HomePage() {
         <div>
           <div className="grid" style={{ gridTemplateColumns: "1fr 1fr" }}>
             <div className="card stat-card-v">
-              <div className="top-row"><Flame size={26} color="#fb923c" /><Ring pct={Math.min(100, (me.streak / 7) * 100)} size={64} label={`${me.streak}d`} color="#fb923c" /></div>
+              <div className="top-row"><Star size={26} color="#0071e3" /></div>
+              <div className="big">{board.points}</div>
+              <div className="lbl">Points</div>
+            </div>
+            <div className="card stat-card-v">
+              <div className="top-row"><Flame size={26} color="#ff9500" /><Ring pct={Math.min(100, (me.streak / 7) * 100)} size={56} label={`${me.streak}d`} color="#ff9500" /></div>
               <div className="big">{me.streak}<small> days</small></div>
               <div className="lbl">Daily streak</div>
             </div>
-            <div className="card stat-card-v">
-              <div className="top-row"><Trophy size={26} color="#f2c200" /></div>
-              <div className="big">{myPlace > 0 ? `#${myPlace}` : "—"}</div>
-              <div className="lbl">on the leaderboard</div>
+          </div>
+          <div className="card" style={{ marginTop: 16, display: "flex", gap: 12, alignItems: "center", cursor: "pointer" }} onClick={() => store.go("leaderboard")}>
+            <span className="stat-ic" style={{ background: "rgba(255,149,0,0.16)", color: "#ff9500" }}><Trophy size={22} /></span>
+            <div style={{ flex: 1 }}>
+              <strong>{myPlace > 0 ? `#${myPlace} on the leaderboard` : "Leaderboard"}</strong>
+              <p className="sub">{usersSorted.length} students ranked by points</p>
             </div>
+            <ChevronRight size={18} style={{ color: "var(--muted)" }} />
           </div>
           <div className="card" style={{ marginTop: 16, display: "flex", gap: 12, alignItems: "center", cursor: "pointer" }} onClick={() => store.go("duels")}>
-            <span className="stat-ic" style={{ background: "rgba(239,68,68,0.15)", color: "#f87171" }}><Swords size={22} /></span>
+            <span className="stat-ic" style={{ background: "rgba(255,59,48,0.14)", color: "#ff3b30" }}><Swords size={22} /></span>
             <div><strong>Challenge a classmate to a duel</strong><p className="sub">Same test, higher score wins. +50 points.</p></div>
             <ChevronRight size={18} style={{ marginLeft: "auto", color: "var(--muted)" }} />
+          </div>
+
+          <div className="section-head"><h2>Leaderboard</h2><button className="link-btn" onClick={() => store.go("leaderboard")}>Full board ›</button></div>
+          <div className="card">
+            {usersSorted.length === 0 ? (
+              <EmptyState icon={<Trophy size={26} />} title="No leaderboard yet" sub="Once students are approved and take tests, the board fills up here." />
+            ) : (
+              <>
+                {usersSorted.slice(0, 3).map((u, i) => (
+                  <div key={u.id} className={`lb-row ${u.id === me.id ? "you" : ""}`} style={{ paddingLeft: 6, paddingRight: 6 }}>
+                    <span className="lb-rank">#{i + 1}</span>
+                    <Avatar name={u.displayName} photoUrl={u.photoUrl} size={32} />
+                    <span style={{ flex: 1, fontWeight: u.id === me.id ? 700 : 550, fontSize: 14 }}>{u.id === me.id ? "You" : u.displayName}</span>
+                    <strong style={{ fontSize: 14 }}>{scoreboardFor(u.id, store.results, store.duels, store.tug, store.guildWar.awards[u.id] ?? 0).points} pts</strong>
+                  </div>
+                ))}
+                {myPlace > 3 ? (
+                  <div className="lb-row you" style={{ paddingLeft: 6, paddingRight: 6 }}>
+                    <span className="lb-rank">#{myPlace}</span>
+                    <Avatar name={me.displayName} photoUrl={me.photoUrl} size={32} />
+                    <span style={{ flex: 1, fontWeight: 700, fontSize: 14 }}>You</span>
+                    <strong style={{ fontSize: 14 }}>{board.points} pts</strong>
+                  </div>
+                ) : null}
+              </>
+            )}
           </div>
 
           <div className="section-head"><h2>Notices</h2><button className="link-btn" onClick={() => store.go("notices")}>All ›</button></div>
           <div className="card">
             {store.notices.length === 0 ? (
               <EmptyState icon={<Megaphone size={26} />} title="No notices" sub="New announcements from the academy will show up here." />
-            ) : store.notices.slice(0, 3).map((n) => (
+            ) : [...store.notices].sort((a, b) => b.createdAt - a.createdAt).slice(0, 3).map((n) => (
               <div key={n.id} style={{ padding: "8px 0", borderTop: "1px solid var(--border)" }}>
                 <strong style={{ fontSize: 14 }}>{n.title}</strong>
                 <p className="sub">{n.body}</p>
@@ -296,73 +375,184 @@ export function HomePage() {
 
 /* ------------------------------------------------------------------ */
 
+function classCounts(store: Store, classId: string) {
+  return {
+    chapters: store.chapters.filter((c) => c.classId === classId).length,
+    recordings: store.recordings.filter((r) => r.classId === classId).length,
+    tests: store.tests.filter((t) => t.classId === classId && t.questionCount > 0).length,
+  };
+}
+
 export function CoursesPage() {
   const store = useStore();
   const chapterParam = store.params.chapter;
   const playParam = store.params.play;
   const classParam = store.params.class;
+  const subjectParam = store.params.subject;
+  const [search, setSearch] = useState("");
 
   // Deep link: open a chapter directly.
   if (chapterParam) {
     const ch = chapterOf(store, chapterParam);
-    if (ch) return <ChapterDetail chapterId={ch.id} onBack={() => store.go("courses")} playRecId={playParam ?? undefined} />;
+    if (ch) return <ChapterDetail chapterId={ch.id} playRecId={playParam ?? undefined} />;
   }
   if (playParam) {
     const rec = store.recordings.find((r) => r.id === playParam);
-    if (rec) return <ChapterDetail chapterId={rec.chapterId} onBack={() => store.go("courses")} playRecId={rec.id} />;
+    if (rec) return <ChapterDetail chapterId={rec.chapterId} playRecId={rec.id} />;
   }
   if (classParam) {
     const cls = classOf(store, classParam);
-    if (cls) return <ClassDetail clsId={cls.id} onBack={() => store.go("courses")} onOpenChapter={(cid) => store.go("courses", { chapter: cid })} />;
+    if (cls) return <ClassDetail clsId={cls.id} onOpenChapter={(cid) => store.go("courses", { chapter: cid })} />;
+  }
+  if (subjectParam) {
+    const subject = store.subjects.find((s) => s.id === subjectParam);
+    if (subject) return <SubjectDetail subjectId={subject.id} />;
   }
 
-  // Real site: one card per subject, each listing its classes with a
-  // teacher avatar + chevron. Subjects with no classes yet (General
-  // Maths) have no card here — the real site shows only the three
-  // subjects that have classes; the empty one still shows on Home.
-  const subjects = store.subjects.filter((s) => store.classes.some((c) => c.subjectId === s.id));
+  const needle = search.trim().toLowerCase();
+  const totalTests = store.tests.filter((t) => t.questionCount > 0).length;
+  const visibleSubjects = store.subjects
+    .map((s) => ({
+      subject: s,
+      classes: store.classes.filter((c) => c.subjectId === s.id)
+        .filter((c) => !needle || c.name.toLowerCase().includes(needle) || c.teacher.toLowerCase().includes(needle) || s.name.toLowerCase().includes(needle)),
+    }))
+    .filter(({ subject, classes }) => !needle || classes.length > 0 || subject.name.toLowerCase().includes(needle));
+
   return (
     <div className="page">
       <div className="page-head">
         <h1>Courses</h1>
-        <p className="sub">Pick a subject to find its classes, chapters, recordings and practice material.</p>
+        <p>Pick a subject to find its classes, chapters, recordings and practice material.</p>
+        <div className="stat-pills">
+          <span className="stat-pill"><Layers size={15} /> <strong>{store.chapters.length}</strong> chapters</span>
+          <span className="stat-pill"><Video size={15} /> <strong>{store.recordings.length}</strong> recordings</span>
+          <span className="stat-pill"><ClipboardList size={15} /> <strong>{totalTests}</strong> tests</span>
+        </div>
       </div>
-      <div className="subject-cards">
-        {subjects.map((s) => {
-          const cls = store.classes.filter((c) => c.subjectId === s.id);
-          const chCount = store.chapters.filter((c) => c.subjectId === s.id).length;
-          const recCount = store.recordings.filter((r) => store.chapters.find((c) => c.id === r.chapterId)?.subjectId === s.id).length;
-          return (
-            <div key={s.id} className="subject-card">
-              <div className="subject-card-head">
-                <SubjectIcon icon={s.icon} color={s.color} size={20} />
-                <div>
-                  <div className="sc-name">{s.name}</div>
-                  <div className="sc-meta">{cls.length} {cls.length === 1 ? "class" : "classes"} · {chCount} chapters · {recCount} recordings</div>
+      <div className="search-pill" style={{ width: "min(520px, 100%)", gridColumn: "auto", justifySelf: "start", marginBottom: 20, cursor: "text" }}>
+        <Search size={16} />
+        <input
+          placeholder="Search subjects, teachers, classes…"
+          value={search} onChange={(e) => setSearch(e.target.value)}
+          style={{ flex: 1, background: "none", border: 0, outline: 0, color: "var(--text)", fontSize: 14.5 }}
+        />
+      </div>
+      {visibleSubjects.length === 0 ? (
+        <div className="card"><EmptyState icon={<Search size={26} />} title="No matches" sub="Try a subject, teacher or class name." /></div>
+      ) : (
+        <div className="subject-cards">
+          {visibleSubjects.map(({ subject: s, classes: cls }) => {
+            const chCount = store.chapters.filter((c) => c.subjectId === s.id).length;
+            const recCount = store.recordings.filter((r) => store.chapters.find((c) => c.id === r.chapterId)?.subjectId === s.id).length;
+            const allClasses = store.classes.filter((c) => c.subjectId === s.id);
+            return (
+              <div key={s.id} className="subject-card">
+                <div className="subject-card-head">
+                  <SubjectIcon icon={s.icon} color={s.color} size={20} />
+                  <div style={{ flex: 1 }}>
+                    <div className="sc-name">{s.name}</div>
+                    <div className="sc-meta">{allClasses.length} {allClasses.length === 1 ? "class" : "classes"} · {chCount} chapters · {recCount} recordings</div>
+                  </div>
+                  <button className="link-btn" onClick={() => store.go("courses", { subject: s.id })}>View</button>
                 </div>
+                {allClasses.length === 0 ? (
+                  <p className="sub" style={{ padding: "6px 10px" }}>No classes yet — they will appear here once the admin adds them.</p>
+                ) : cls.map((c) => {
+                  const counts = classCounts(store, c.id);
+                  return (
+                    <button key={c.id} className="subject-class-row" onClick={() => store.go("courses", { class: c.id })}>
+                      <span className="class-avatar" style={{ width: 34, height: 34, background: subjectTileColor(s.color), fontSize: 12 }}>
+                        {classInitials(c.name)}
+                      </span>
+                      <span className="sc-label">
+                        <span className="sc-name-line">{c.name}</span>
+                        <span className="sc-counts">{counts.chapters} chapters · {counts.recordings} recordings · {counts.tests} tests</span>
+                      </span>
+                      <span className="chip chip-blue">Open</span>
+                      <ChevronRight size={16} className="chev" />
+                    </button>
+                  );
+                })}
               </div>
-              {cls.map((c) => (
-                <button key={c.id} className="subject-class-row" onClick={() => store.go("courses", { class: c.id })}>
-                  <span className="class-avatar" style={{ width: 30, height: 30, background: subjectHex(s.color), color: subjectFg(s.color), fontSize: 11 }}>
-                    {classInitials(c.name)}
-                  </span>
-                  <span className="sc-label">{c.name}</span>
-                  <ChevronRight size={16} className="chev" />
-                </button>
-              ))}
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
 
-function ClassDetail(props: { clsId: string; onBack: () => void; onOpenChapter: (id: string) => void }) {
+function SubjectDetail(props: { subjectId: string }) {
+  const store = useStore();
+  const subject = store.subjects.find((s) => s.id === props.subjectId);
+  if (!subject) return null;
+  const cls = store.classes.filter((c) => c.subjectId === subject.id);
+  const chCount = store.chapters.filter((c) => c.subjectId === subject.id).length;
+  const recCount = store.recordings.filter((r) => store.chapters.find((c) => c.id === r.chapterId)?.subjectId === subject.id).length;
+  const testCount = store.tests.filter((t) => t.subjectId === subject.id && t.questionCount > 0).length;
+  return (
+    <div className="page">
+      <div className="crumb">
+        <button onClick={() => store.go("courses")}>Courses</button>
+        <span className="sep">›</span>
+        <span className="here">{subject.name}</span>
+      </div>
+      <div className="page-head" style={{ marginTop: 0 }}>
+        <div style={{ display: "flex", gap: 16, alignItems: "center" }}>
+          <SubjectIcon icon={subject.icon} color={subject.color} size={30} />
+          <h1>{subject.name}</h1>
+        </div>
+        <div className="stat-pills">
+          <span className="stat-pill"><BookOpen size={15} /> <strong>{cls.length}</strong> {cls.length === 1 ? "class" : "classes"}</span>
+          <span className="stat-pill"><Layers size={15} /> <strong>{chCount}</strong> chapters</span>
+          <span className="stat-pill"><Video size={15} /> <strong>{recCount}</strong> recordings</span>
+          <span className="stat-pill"><ClipboardList size={15} /> <strong>{testCount}</strong> tests</span>
+        </div>
+      </div>
+      {cls.length === 0 ? (
+        <div className="card"><EmptyState icon={<BookOpen size={26} />} title="No classes yet" sub="Classes for this subject will appear here once the admin adds them." /></div>
+      ) : (
+        <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))" }}>
+          {cls.map((c) => {
+            const counts = classCounts(store, c.id);
+            const chs = chaptersOfClass(store, c.id);
+            const done = chs.filter((ch) => chapterCompleted(store, ch.id)).length;
+            const pct = chs.length ? Math.round((done / chs.length) * 100) : 0;
+            return (
+              <div key={c.id} className="card">
+                <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
+                  <span className="class-avatar" style={{ width: 52, height: 52, background: subjectTileColor(subject.color), fontSize: 18 }}>
+                    {classInitials(c.name)}
+                  </span>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <strong style={{ fontSize: 16 }}>{c.name}</strong>
+                    <p className="sub">{c.teacher} · {subject.name}</p>
+                  </div>
+                  {c.addedLabel ? <Chip tone="yellow">{c.addedLabel}</Chip> : null}
+                </div>
+                <p className="sub" style={{ marginTop: 14 }}>{counts.chapters} chapters · {counts.recordings} recordings · {counts.tests} tests</p>
+                <div className="progress" style={{ marginTop: 10 }}>
+                  <div style={{ width: `${pct}%`, background: subjectTileColor(subject.color) }} />
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 14 }}>
+                  <span className="sub">{done} of {chs.length} chapters done</span>
+                  <button className="btn btn-sm" onClick={() => store.go("courses", { class: c.id })}>Open class</button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ClassDetail(props: { clsId: string; onOpenChapter: (id: string) => void }) {
   const store = useStore();
   const cls = classOf(store, props.clsId);
   const chs = chaptersOfClass(store, props.clsId);
-  // Progress bar grows from 0 on mount (real site's bar fills in).
+  // Progress bar grows from 0 on mount (the bar fills in).
   const [barOn, setBarOn] = useState(false);
   useEffect(() => {
     const raf = requestAnimationFrame(() => setBarOn(true));
@@ -370,48 +560,66 @@ function ClassDetail(props: { clsId: string; onBack: () => void; onOpenChapter: 
   }, []);
   if (!cls) return null;
   const subject = store.subjects.find((s) => s.id === cls.subjectId);
-  const recs = store.recordings.filter((r) => r.classId === cls.id).length;
-  const hex = subjectHex(subject?.color ?? "blue");
+  const counts = classCounts(store, cls.id);
+  const hex = subjectTileColor(subject?.color ?? "blue");
   // Honest progress: chapters the student actually completed (see
   // chapterCompleted) over the class's real chapter total.
   const doneCount = chs.filter((ch) => chapterCompleted(store, ch.id)).length;
   const pct = chs.length ? Math.round((doneCount / chs.length) * 100) : 0;
+  const nextUp = chs.find((ch) => !chapterCompleted(store, ch.id));
   return (
     <div className="page">
       <div className="crumb">
-        <button onClick={props.onBack}>Courses</button>
+        <button onClick={() => store.go("courses")}>Courses</button>
         <span className="sep">›</span>
-        <span className="here">{subject?.name ?? ""}</span>
+        <button onClick={() => store.go("courses", { subject: cls.subjectId })}>{subject?.name ?? ""}</button>
+        <span className="sep">›</span>
+        <span className="here">{cls.name}</span>
       </div>
       <div className="class-hero">
-        <span className="class-avatar" style={{ width: 64, height: 64, background: hex, color: subjectFg(subject?.color ?? "blue"), fontSize: 22 }}>
+        <span className="class-avatar" style={{ width: 64, height: 64, background: hex, fontSize: 22 }}>
           {classInitials(cls.name)}
         </span>
         <div style={{ flex: 1, minWidth: 220 }}>
-          <div className="ch-eyebrow">{subject?.name ?? ""}</div>
+          <div className="ch-eyebrow">
+            <Chip tone="blue">{subject?.name ?? ""}</Chip>
+            {cls.addedLabel ? <Chip tone="yellow">{cls.addedLabel}</Chip> : null}
+          </div>
           <h1>{cls.name}</h1>
-          <div className="ch-sub">{chs.length} chapters · {recs} recordings</div>
+          <div className="ch-sub">{cls.teacher} · {subject?.name}</div>
+          <div className="stat-pills" style={{ marginTop: 14 }}>
+            <span className="stat-pill"><Layers size={14} /> <strong>{counts.chapters}</strong> chapters</span>
+            <span className="stat-pill"><Video size={14} /> <strong>{counts.recordings}</strong> recordings</span>
+            <span className="stat-pill"><ClipboardList size={14} /> <strong>{counts.tests}</strong> tests</span>
+          </div>
         </div>
         <div className="ch-progress">
           <div className="row"><span>{doneCount} of {chs.length} chapters done</span><strong>{pct}%</strong></div>
           <div className="progress"><div className="progress-fill" style={{ width: barOn ? `${pct}%` : "0%", background: hex }} /></div>
         </div>
       </div>
-      <div className="section-head"><h2>Chapters</h2></div>
-      <div className="card" style={{ padding: "6px 0" }}>
+      <div className="section-head"><h2>Chapters</h2><p>{doneCount} of {chs.length} completed</p></div>
+      <div className="chapter-cards">
         {chs.map((ch) => {
           const r = recordingsOfChapter(store, ch.id);
           const f = filesOfChapter(store, ch.id);
           const done = chapterCompleted(store, ch.id);
+          const dur = totalDuration(r);
           return (
-            <div className="chapter-row" key={ch.id} onClick={() => props.onOpenChapter(ch.id)}>
-              <span className="chapter-num" style={{ background: hex, color: subjectFg(subject?.color ?? "blue") }}>{ch.number}</span>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <strong style={{ fontSize: 14 }}>{ch.title} {done ? <span className="chip chip-green" style={{ marginLeft: 6, verticalAlign: "1px" }}><CheckCircle2 size={11} /> Completed</span> : null}</strong>
-                <p className="sub">{r.length} recording{r.length === 1 ? "" : "s"} · {f.length} practice file{f.length === 1 ? "" : "s"}</p>
-              </div>
-              <ChevronRight size={16} color="var(--muted)" className="chev" />
-            </div>
+            <button className="chapter-card" key={ch.id} onClick={() => props.onOpenChapter(ch.id)}>
+              <span className="chapter-num" style={{ background: hex, color: "#fff" }}>{ch.number}</span>
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span className="cc-title" style={{ display: "block" }}>{ch.title}</span>
+                <span className="cc-meta" style={{ display: "block" }}>
+                  {r.length} recording{r.length === 1 ? "" : "s"}{dur ? ` · ${dur}` : ""} · {f.length} practice file{f.length === 1 ? "" : "s"}
+                </span>
+                <span style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+                  {done ? <span className="chip chip-green"><CheckCircle2 size={11} /> Completed</span> : null}
+                  {nextUp && nextUp.id === ch.id ? <span className="chip chip-blue">Next up</span> : null}
+                </span>
+              </span>
+              <ChevronRight size={16} color="var(--muted)" style={{ flex: "0 0 auto", marginTop: 4 }} />
+            </button>
           );
         })}
       </div>
@@ -419,7 +627,7 @@ function ClassDetail(props: { clsId: string; onBack: () => void; onOpenChapter: 
   );
 }
 
-export function ChapterDetail(props: { chapterId: string; onBack: () => void; playRecId?: string }) {
+export function ChapterDetail(props: { chapterId: string; playRecId?: string }) {
   const store = useStore();
   const ch = chapterOf(store, props.chapterId);
   const [tab, setTab] = useState<"rec" | "practice">("rec");
@@ -427,33 +635,16 @@ export function ChapterDetail(props: { chapterId: string; onBack: () => void; pl
     if (!props.playRecId) return null;
     return store.recordings.find((r) => r.id === props.playRecId) ?? null;
   });
-  // Theater mode: sidebar hidden while a lecture plays (default on
-  // open). The toggle in the player header brings it back.
-  const [sidebarHidden, setSidebarHidden] = useState(true);
-  useEffect(() => {
-    document.body.classList.toggle("theater", playing !== null && sidebarHidden);
-    return () => document.body.classList.remove("theater");
-  }, [playing, sidebarHidden]);
-  function openLecture(r: RecordingRow) {
-    setSidebarHidden(true);
-    setPlaying(r);
-  }
   const [uploadFor, setUploadFor] = useState<RecordingRow | null>(null);
   const [uploadUrl, setUploadUrl] = useState("");
   const [uploadDur, setUploadDur] = useState("");
   const [saving, setSaving] = useState(false);
+  const playerRef = useRef<HTMLDivElement | null>(null);
   // Sliding tab indicator: measures the active pill and glides to it.
-  // ROOT CAUSE of the snap: the old code measured in a post-paint
-  // useEffect and carried an inline `transition: "none"` override tied
-  // to the mount state (indicator.width === 0) — the position update
-  // could land in the same frame batch as the tab switch with the
-  // transition suppressed, so the pill jumped instead of gliding.
-  // Now: measured synchronously in useLayoutEffect (before paint, so
-  // the position is correct in the same commit as the tab switch), the
+  // Measured synchronously in useLayoutEffect (before paint, so the
+  // position is correct in the same commit as the tab switch), the
   // transition lives inline and is UNCONDITIONAL, and the indicator
-  // starts invisible (opacity 0) until the first measurement lands —
-  // no "none" override anywhere. The pill element persists across tab
-  // switches, so its transform change always runs the 320ms glide.
+  // starts invisible (opacity 0) until the first measurement lands.
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [indicator, setIndicator] = useState({ left: 0, width: 0, ready: false });
   useLayoutEffect(() => {
@@ -468,6 +659,12 @@ export function ChapterDetail(props: { chapterId: string; onBack: () => void; pl
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, [tab]);
+  useEffect(() => {
+    if (!playing) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setPlaying(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [playing]);
   if (!ch) return null;
   const cls = classOf(store, ch.classId);
   const recs = recordingsOfChapter(store, ch.id);
@@ -477,7 +674,7 @@ export function ChapterDetail(props: { chapterId: string; onBack: () => void; pl
   const next = siblings.find((s) => s.number === ch.number + 1);
   const done = chapterCompleted(store, ch.id);
   const subject = store.subjects.find((s) => s.id === ch.subjectId);
-  const hex = subjectHex(subject?.color ?? "blue");
+  const hex = subjectTileColor(subject?.color ?? "blue");
   // Embed sources, resolved once per render (local YouTube parser
   // handles /live/, /shorts/ etc.; Drive preview path unchanged).
   const ytEmbed = playing?.url ? youtubeEmbedLocal(playing.url) : null;
@@ -505,37 +702,49 @@ export function ChapterDetail(props: { chapterId: string; onBack: () => void; pl
     setSaving(false);
   }
 
+  function toggleFullscreen() {
+    const el = playerRef.current;
+    if (!el) return;
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void el.requestFullscreen?.();
+  }
+
   return (
     <div className="page">
       <div className="crumb">
         <button onClick={() => store.go("courses")}>Courses</button>
         <span className="sep">›</span>
-        <button onClick={() => store.go("courses", { class: cls?.id ?? "" })}>{subject?.name ?? ""}</button>
+        <button onClick={() => store.go("courses", { subject: ch.subjectId })}>{subject?.name ?? ""}</button>
         <span className="sep">›</span>
-        <span className="here">{cls?.name ?? ""}</span>
+        <button onClick={() => store.go("courses", { class: cls?.id ?? "" })}>{cls?.name ?? ""}</button>
       </div>
       <div className="chapter-hero">
         <div className="ch-eyebrow">
           Chapter {ch.number}
-          {done ? <span className="chip chip-green"><CheckCircle2 size={11} /> Completed</span> : null}
+          {done ? <span className="chip chip-green"><CheckCircle2 size={11} /> Completed</span> : <span className="chip chip-grey">Not completed yet</span>}
         </div>
         <h1>{ch.title}</h1>
         <div className="ch-sub">{cls?.name} · {subject?.name}</div>
+        <div className="stat-pills" style={{ marginTop: 14 }}>
+          <span className="stat-pill"><Video size={14} /> <strong>{recs.length}</strong> recordings</span>
+          <span className="stat-pill"><FileText size={14} /> <strong>{files.length}</strong> practice files</span>
+          {totalDuration(recs) ? <span className="stat-pill"><Play size={14} /> <strong>{totalDuration(recs)}</strong> total</span> : null}
+        </div>
       </div>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginTop: 18 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginTop: 18, marginBottom: 16 }}>
         <div className="seg-tabs">
           <span className="seg-indicator" style={{
-            transform: `translateX(${indicator.left}px)`, width: indicator.width,
+            transform: `translateX(${indicator.left - 4}px)`, width: indicator.width,
             opacity: indicator.ready ? 1 : 0,
             transition: "transform 320ms cubic-bezier(0.22, 1, 0.36, 1), width 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease",
             willChange: "transform, width",
           }} />
-          <button ref={(el) => { tabRefs.current[0] = el; }} className={`seg-tab ${tab === "rec" ? "active" : ""}`} onClick={() => setTab("rec")}><Video size={15} /> Recordings <span className="cnt">{recordingsOfChapter(store, ch.id).length}</span></button>
+          <button ref={(el) => { tabRefs.current[0] = el; }} className={`seg-tab ${tab === "rec" ? "active" : ""}`} onClick={() => setTab("rec")}><Video size={15} /> Recordings <span className="cnt">{recs.length}</span></button>
           <button ref={(el) => { tabRefs.current[1] = el; }} className={`seg-tab ${tab === "practice" ? "active" : ""}`} onClick={() => setTab("practice")}><FileText size={15} /> Practice <span className="cnt">{files.length}</span></button>
         </div>
         {store.isAdmin ? (
           <button className="btn btn-ghost btn-sm" onClick={() => {
-            const n = recordingsOfChapter(store, ch.id).length + 1;
+            const n = recs.length + 1;
             setUploadFor({ id: `new-${Date.now()}`, classId: ch.classId, chapterId: ch.id, number: n, title: `Lecture ${n}`, duration: "", url: null, teacher: cls?.teacher ?? "", addedLabel: "new" });
             setUploadUrl(""); setUploadDur("");
           }}>
@@ -548,29 +757,31 @@ export function ChapterDetail(props: { chapterId: string; onBack: () => void; pl
           recs.length === 0 ? (
             <div className="card"><EmptyState icon={<Video size={26} />} title="No recordings yet" sub="The admin hasn't uploaded a lecture for this chapter yet." /></div>
           ) : (
-            <div className="lec-grid">
+            <div className="card rec-list">
               {recs.map((r) => (
-                <div key={r.id} className="lec-card" onClick={() => openLecture(r)}>
-                  <div className="lec-top">
-                    <span className="lec-num" style={{ background: hex, color: subjectFg(subject?.color ?? "blue") }}>{r.number}</span>
-                    <span style={{ display: "flex", gap: 6 }}>
-                      {store.isAdmin ? (
-                        <button className="lec-watch" onClick={(e) => { e.stopPropagation(); setUploadFor(r); setUploadUrl(r.url ?? ""); setUploadDur(r.duration); }}>
-                          <Upload size={12} /> {r.url ? "Edit link" : "Upload"}
-                        </button>
-                      ) : null}
-                      <button className="lec-watch" onClick={(e) => { e.stopPropagation(); openLecture(r); }}><Play size={12} /> Watch</button>
-                    </span>
+                <div key={r.id} className="rec-row">
+                  <span className="rec-num-tile" style={{ background: hex, color: "#fff" }}>{r.number}</span>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="rec-title">{r.title}</div>
+                    <div className="rec-meta">
+                      Part {r.number}{r.duration && r.duration !== "—" ? ` · ${r.duration}` : ""}{addedText(r.addedLabel) ? ` · ${addedText(r.addedLabel)}` : ""} · {cls?.name}
+                    </div>
+                    {r.url ? (
+                      <a className="lec-yt" href={r.url} target="_blank" rel="noreferrer" style={{ marginTop: 4 }}>
+                        <YouTubeBadge /> Watch on YouTube <ExternalLink size={12} />
+                      </a>
+                    ) : (
+                      <span className="lec-yt muted" style={{ marginTop: 4, display: "inline-block" }}>Not uploaded yet</span>
+                    )}
                   </div>
-                  <h3>{r.title}</h3>
-                  <div className="lec-sub">{cls?.name}{addedText(r.addedLabel) ? ` · ${addedText(r.addedLabel)}` : ""}</div>
-                  {r.url ? (
-                    <a className="lec-yt" href={r.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
-                      <YouTubeBadge /> Watch <ExternalLink size={12} />
-                    </a>
-                  ) : (
-                    <span className="lec-yt muted">Not uploaded yet</span>
-                  )}
+                  <span style={{ display: "flex", gap: 6, flex: "0 0 auto" }}>
+                    {store.isAdmin ? (
+                      <button className="lec-watch ghost" onClick={() => { setUploadFor(r); setUploadUrl(r.url ?? ""); setUploadDur(r.duration); }}>
+                        <Upload size={12} /> {r.url ? "Edit link" : "Upload"}
+                      </button>
+                    ) : null}
+                    <button className="lec-watch" onClick={() => setPlaying(r)}><Play size={12} /> Watch</button>
+                  </span>
                 </div>
               ))}
             </div>
@@ -581,12 +792,12 @@ export function ChapterDetail(props: { chapterId: string; onBack: () => void; pl
               <EmptyState icon={<FileText size={26} />} title="No practice files yet" sub="Practice sheets and solution videos will appear here once the admin adds them." />
             ) : files.map((f) => (
               <div className="practice-row" key={f.id}>
-                <span className="file-ic" style={{ background: f.kind === "video" ? "#e5484d" : "#2f7bff" }}>
+                <span className="file-ic" style={{ background: f.kind === "video" ? "#ff375f" : "#0071e3" }}>
                   {f.kind === "video" ? <Video size={18} /> : <FileText size={18} />}
                 </span>
                 <div style={{ flex: 1 }}>
                   <strong style={{ fontSize: 14 }}>{f.title}</strong>
-                  <p className="sub">{f.kind === "video" ? "Video" : "PDF"}</p>
+                  <p className="sub">{f.kind === "video" ? "Video solution" : "PDF worksheet"}</p>
                 </div>
                 {f.url ? (
                   <a className="file-link" href={f.url} target="_blank" rel="noreferrer">{f.kind === "video" ? "Watch" : "Open"} <ExternalLink size={12} /></a>
@@ -614,27 +825,37 @@ export function ChapterDetail(props: { chapterId: string; onBack: () => void; pl
       </div>
 
       {playing ? createPortal(
-        <div className={`player-wrap${sidebarHidden ? "" : " with-sidebar"}`}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, gap: 10, flexWrap: "wrap" }}>
-            <strong style={{ color: "#fff" }}>{playing.title} — Ch. {ch.number} {ch.title}{playing.duration && playing.duration !== "—" ? ` · ${playing.duration}` : ""}</strong>
-            <div style={{ display: "flex", gap: 8 }}>
-              <button className="btn btn-ghost btn-sm" onClick={() => setSidebarHidden((v) => !v)}>{sidebarHidden ? "Sidebar dikhao" : "Sidebar chhupao"}</button>
-              <button className="btn btn-ghost btn-sm" onClick={() => setPlaying(null)}>Close ✕</button>
+        <div className="player-overlay" onClick={() => setPlaying(null)}>
+          <div className="player-modal" ref={playerRef} role="dialog" aria-label={playing.title} onClick={(e) => e.stopPropagation()}>
+            <div className="player-head">
+              <div className="ph-title">
+                <strong>{playing.title}</strong>
+                <span>{subject?.name} · Ch. {ch.number} {ch.title}{playing.duration && playing.duration !== "—" ? ` · ${playing.duration}` : ""}</span>
+              </div>
+              <button className="player-icon-btn" onClick={toggleFullscreen} aria-label="Full screen"><Maximize size={17} /></button>
+              <button className="player-icon-btn" onClick={() => setPlaying(null)} aria-label="Close player"><X size={17} /></button>
             </div>
+            {ytEmbed ? (
+              <div className="player-frame">
+                <iframe src={ytEmbed} title={playing.title} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen />
+              </div>
+            ) : driveEmbed ? (
+              <div className="player-frame">
+                <iframe src={driveEmbed} title={playing.title} allow="autoplay" allowFullScreen />
+              </div>
+            ) : playing.url ? (
+              <div className="player-fallback">
+                <strong>This lecture link isn&apos;t a YouTube or Drive link.</strong>
+                <p style={{ color: "rgba(255,255,255,0.65)", marginTop: 6, fontSize: 14 }}>Open it directly:</p>
+                <a className="btn" style={{ marginTop: 14, textDecoration: "none" }} href={playing.url} target="_blank" rel="noreferrer">Open lecture link</a>
+              </div>
+            ) : (
+              <div className="player-fallback">
+                <strong>Lecture not uploaded yet</strong>
+                <p style={{ color: "rgba(255,255,255,0.65)", marginTop: 6, fontSize: 14 }}>The admin adds the link for this recording.</p>
+              </div>
+            )}
           </div>
-          {ytEmbed ? (
-            <iframe src={ytEmbed} title={playing.title} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen />
-          ) : driveEmbed ? (
-            <iframe src={driveEmbed} title={playing.title} allow="autoplay" allowFullScreen />
-          ) : playing.url ? (
-            <div className="card" style={{ flex: 1, display: "grid", placeItems: "center", textAlign: "center" }}>
-              <div><strong>This lecture link isn&apos;t a YouTube or Drive link.</strong><p className="sub" style={{ marginTop: 6 }}>Open it directly:</p><a className="btn" style={{ marginTop: 12, textDecoration: "none" }} href={playing.url} target="_blank" rel="noreferrer">Open lecture link</a></div>
-            </div>
-          ) : (
-            <div className="card" style={{ flex: 1, display: "grid", placeItems: "center", textAlign: "center" }}>
-              <div><strong>Lecture not uploaded yet</strong><p className="sub" style={{ marginTop: 6 }}>The admin adds the link for this recording.</p></div>
-            </div>
-          )}
         </div>,
         document.body,
       ) : null}

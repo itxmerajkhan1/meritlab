@@ -21,6 +21,7 @@ import {
   where,
   limit,
   onSnapshot,
+  runTransaction,
   type DocumentData,
 } from "firebase/firestore";
 import {
@@ -117,7 +118,7 @@ export type QueryPost = {
   replies: { authorName: string; text: string; createdAt: number }[];
   createdAt: number;
 };
-export type NoticeRow = { id: string; title: string; body: string; createdAt: number; authorName: string };
+export type NoticeRow = { id: string; title: string; body: string; createdAt: number; authorName: string; category: string };
 export type GuildRow = {
   id: string; name: string; color: string; emblem: string;
   founderId: string; founderName: string; members: string[]; wins: number; createdAt: number;
@@ -279,7 +280,7 @@ export async function fbSignUp(displayName: string, email: string, password: str
       streak: 1,
       lastActiveDay: karachiDay(),
       showSplash: true,
-      theme: "dark",
+      theme: "light",
     });
   } catch (e) {
     throw new Error(authErrorMessage(e));
@@ -368,7 +369,7 @@ export function useProfile(uid: string | null): ProfileGateState {
         streak: num(d.streak, 1),
         lastActiveDay: str(d.lastActiveDay),
         showSplash: d.showSplash !== false,
-        theme: d.theme === "light" || d.theme === "auto" ? d.theme : "dark",
+        theme: d.theme === "dark" || d.theme === "auto" ? d.theme : "light",
       });
       setStatus("ready");
     }, (err) => {
@@ -394,7 +395,7 @@ export function useUsers(): UserProfile[] {
     lastSeen: num(d.lastSeen, 0), createdAt: num(d.createdAt, Date.now()),
     streak: num(d.streak, 1), lastActiveDay: str(d.lastActiveDay),
     showSplash: d.showSplash !== false,
-    theme: d.theme === "light" || d.theme === "auto" ? d.theme : "dark",
+    theme: d.theme === "dark" || d.theme === "auto" ? d.theme : "light",
   } as UserProfile));
 }
 export function useSubjects(): Subject[] {
@@ -561,7 +562,7 @@ export function useQueries(): QueryPost[] {
 }
 export function useNotices(): NoticeRow[] {
   return useCollection("notices", (id, d) => ({
-    id, title: str(d.title), body: str(d.body), createdAt: num(d.createdAt, 0), authorName: str(d.authorName),
+    id, title: str(d.title), body: str(d.body), createdAt: num(d.createdAt, 0), authorName: str(d.authorName), category: str(d.category, "General"),
   }));
 }
 export function useGuilds(): GuildRow[] {
@@ -616,6 +617,133 @@ export function useWallSettings(): WallSettings {
 }
 
 /* ------------------------------------------------------------------ */
+/* Guild Wars — weekly cycle (Mon–Sun, Pakistan time)                  */
+/*                                                                     */
+/* Weekly score = right answers that week. Test results already       */
+/* include duel goes (the duel player saves a non-practice result),   */
+/* so summing testResults counts tests AND duels exactly once.        */
+/* Custom practice (practice=true) never counts.                       */
+/*                                                                     */
+/* Rollover is lazy: the first signed-in load of a new week settles   */
+/* last week in one transaction — winner guild wins+1, every member   */
+/* who contributed right answers gets +100 (stored cumulatively in    */
+/* settings/guildWars.awards and added by scoreboardFor), and the     */
+/* last-week banner data is recorded. settledWeekKey makes it         */
+/* idempotent across clients. Membership is read as of settle time.   */
+/* ------------------------------------------------------------------ */
+
+export type GuildWarState = {
+  settledWeekKey: string;
+  lastWeekGuildId: string;
+  lastWeekGuildName: string;
+  lastWeekScore: number;
+  lastWeekContributors: string[];
+  awards: Record<string, number>;
+};
+
+export const EMPTY_GUILD_WAR: GuildWarState = {
+  settledWeekKey: "", lastWeekGuildId: "", lastWeekGuildName: "",
+  lastWeekScore: 0, lastWeekContributors: [], awards: {},
+};
+
+export function useGuildWarState(): { state: GuildWarState; loaded: boolean } {
+  const [state, setState] = useState<GuildWarState>(EMPTY_GUILD_WAR);
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    const unsub = onSnapshot(doc(db, "settings", "guildWars"), (snap) => {
+      setLoaded(true);
+      if (!snap.exists()) { setState(EMPTY_GUILD_WAR); return; }
+      const d = snap.data();
+      setState({
+        settledWeekKey: str(d.settledWeekKey),
+        lastWeekGuildId: str(d.lastWeekGuildId),
+        lastWeekGuildName: str(d.lastWeekGuildName),
+        lastWeekScore: num(d.lastWeekScore),
+        lastWeekContributors: arrStr(d.lastWeekContributors),
+        awards: (d.awards && typeof d.awards === "object" ? d.awards : {}) as Record<string, number>,
+      });
+    }, (err) => {
+      console.error("[firestore] listen failed:", "settings/guildWars", err.code, err.message);
+      setLoaded(true);
+    });
+    return unsub;
+  }, []);
+  return { state, loaded };
+}
+
+/** Current Mon–Sun week in Pakistan time. `start`/`end` are epoch ms;
+    `key` is the Monday's PKT date (YYYY-MM-DD); `monday` is that date
+    as a wall-clock Date for labels. */
+export function guildWeek(now = new Date()): { start: number; end: number; key: string; monday: Date } {
+  const pk = new Date(now.toLocaleString("en-US", { timeZone: "Asia/Karachi" }));
+  const monday = new Date(pk);
+  monday.setDate(pk.getDate() - ((pk.getDay() + 6) % 7));
+  monday.setHours(0, 0, 0, 0);
+  // monday is PKT wall-clock read as local time; shift by the offset
+  // difference (now - pk) to get the true epoch of Monday 00:00 PKT.
+  const start = monday.getTime() + (now.getTime() - pk.getTime());
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const key = `${monday.getFullYear()}-${pad(monday.getMonth() + 1)}-${pad(monday.getDate())}`;
+  return { start, end: start + 7 * 86_400_000, key, monday };
+}
+
+export function previousGuildWeekKey(): string {
+  return guildWeek(new Date(guildWeek().start - 7 * 86_400_000 + 3_600_000)).key;
+}
+
+/** Right answers per user in [start, end), tests + duels, no practice. */
+export function weeklyRightAnswers(results: TestResult[], start: number, end: number): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const r of results) {
+    if (r.practice || r.createdAt < start || r.createdAt >= end) continue;
+    map.set(r.userId, (map.get(r.userId) ?? 0) + r.correct);
+  }
+  return map;
+}
+
+/** Settle last week if it has not been settled yet. Safe to call from
+    any signed-in client; the transaction re-checks settledWeekKey. */
+export async function settleGuildWeek(guilds: GuildRow[], results: TestResult[]): Promise<void> {
+  const cur = guildWeek();
+  const prevStart = cur.start - 7 * 86_400_000;
+  const prevKey = previousGuildWeekKey();
+  const right = weeklyRightAnswers(results, prevStart, cur.start);
+  let winner: GuildRow | null = null;
+  let best = 0;
+  let contributors: string[] = [];
+  for (const g of guilds) {
+    const score = g.members.reduce((a, m) => a + (right.get(m) ?? 0), 0);
+    if (score > best) {
+      best = score;
+      winner = g;
+      contributors = g.members.filter((m) => (right.get(m) ?? 0) > 0);
+    }
+  }
+  await runTransaction(db, async (tx) => {
+    const ref = doc(db, "settings", "guildWars");
+    const snap = await tx.get(ref);
+    const d = snap.exists() ? snap.data() : {};
+    if (d.settledWeekKey === prevKey) return; // already settled
+    const awards: Record<string, number> = { ...((d.awards as Record<string, number>) ?? {}) };
+    if (winner) {
+      for (const uid of contributors) awards[uid] = (awards[uid] ?? 0) + 100;
+      const gref = doc(db, "guilds", winner.id);
+      const gsnap = await tx.get(gref);
+      if (gsnap.exists()) tx.update(gref, { wins: num(gsnap.data().wins) + 1 });
+    }
+    tx.set(ref, {
+      settledWeekKey: prevKey,
+      lastWeekGuildId: winner?.id ?? "",
+      lastWeekGuildName: winner?.name ?? "",
+      lastWeekScore: best,
+      lastWeekContributors: contributors,
+      awards,
+      updatedAtMs: Date.now(),
+    }, { merge: true });
+  });
+}
+
+/* ------------------------------------------------------------------ */
 /* Presence + streak                                                   */
 /* ------------------------------------------------------------------ */
 
@@ -642,8 +770,10 @@ export async function updateProfileDoc(uid: string, patch: Partial<UserProfile>)
 
 export type Scoreboard = { points: number; testsDone: number; chaptersRanked: number; wins: number };
 
-export function scoreboardFor(uid: string, results: TestResult[], duels: DuelRow[], tug: TugMatch[]): Scoreboard {
-  let points = 0;
+export function scoreboardFor(uid: string, results: TestResult[], duels: DuelRow[], tug: TugMatch[], bonusPoints = 0): Scoreboard {
+  // bonusPoints = cumulative Guild Wars +100 weekly-win awards
+  // (settings/guildWars.awards), passed in by callers via the store.
+  let points = bonusPoints;
   let testsDone = 0;
   const chapters = new Set<string>();
   let wins = 0;
@@ -696,7 +826,7 @@ export async function deleteQuery(id: string): Promise<void> {
   await deleteDoc(doc(db, "queries", id));
 }
 
-export async function saveNotice(n: { title: string; body: string; authorName: string }): Promise<void> {
+export async function saveNotice(n: { title: string; body: string; authorName: string; category?: string }): Promise<void> {
   await addDoc(collection(db, "notices"), { ...n, createdAt: Date.now() });
 }
 export async function deleteNotice(id: string): Promise<void> {

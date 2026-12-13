@@ -36,8 +36,7 @@ export function routeFor(page: PageId, params: NavParams = {}): string {
   if (page === "home") return "/";
   if (page === "courses") {
     // Chapter wins over play (CoursesPage renders the chapter first);
-    // play is only ever set on its own. Subject is kept in the URL even
-    // though the list page renders all subjects, so the link stays true.
+    // play is only ever set on its own. Subject opens the subject page.
     if (params.chapter) return `/courses/chapter/${enc(params.chapter)}`;
     if (params.play) return `/courses/play/${enc(params.play)}`;
     if (params.class) return `/courses/class/${enc(params.class)}`;

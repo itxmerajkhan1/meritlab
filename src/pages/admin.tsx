@@ -4,15 +4,15 @@ import { useEffect, useState } from "react";
 import {
   User, Sun, Moon, Monitor, Trash2, Plus, Pencil, Megaphone, Ghost,
   BookOpen, Users, ClipboardList, Database, Check, ChevronDown, ChevronRight,
-  Video, FileText, BarChart3, Sparkles, ShieldCheck,
+  Video, FileText, BarChart3, Sparkles, ShieldCheck, Trophy, Flame, Award, Lock,
 } from "lucide-react";
 import {
   updateProfileDoc, setUserStatus, deleteUserDoc, saveNotice, deleteNotice,
-  saveWallSettings, seedFirestore, scoreboardFor, attachCh1Questions, attachStarterPackQuestions, attachPhysicsMarathonQuestions, attachMathsBookQuestions, attachEcatPastPapersQuestions, attachAthensPaperQuestions, attachDerivativesSheetQuestions, attachDerivativesSheets2Questions, recountTestQuestions, adminAdd, adminUpdate, adminDelete,
+  saveWallSettings, seedFirestore, scoreboardFor, rankName, attachCh1Questions, attachStarterPackQuestions, attachPhysicsMarathonQuestions, attachMathsBookQuestions, attachEcatPastPapersQuestions, attachAthensPaperQuestions, attachDerivativesSheetQuestions, attachDerivativesSheets2Questions, recountTestQuestions, adminAdd, adminUpdate, adminDelete,
   type UserProfile,
 } from "../firebase";
 import { useStore, chaptersOfClass } from "../store";
-import { Avatar, Chip, EmptyState, Modal } from "../ui";
+import { Avatar, Chip, EmptyState, Modal, RoleBadge, TitleBadge, Toggle } from "../ui";
 
 /* ------------------------------------------------------------------ */
 /* Profile                                                             */
@@ -26,11 +26,29 @@ export function ProfilePage(props: { theme: "light" | "dark"; onTheme: (t: "ligh
   const [saving, setSaving] = useState(false);
   const memberSince = new Date(me.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   // Real stats, computed the same way as Home and the Leaderboard.
-  const board = scoreboardFor(me.id, store.results, store.duels, store.tug);
+  const board = scoreboardFor(me.id, store.results, store.duels, store.tug, store.guildWar.awards[me.id] ?? 0);
   const myResults = store.results.filter((r) => r.userId === me.id);
   const avg = myResults.length
     ? Math.round(myResults.reduce((a, r) => a + r.score, 0) / myResults.length)
     : 0;
+  const ranked = [...store.users].filter((u) => u.status === "approved")
+    .sort((a, b) => scoreboardFor(b.id, store.results, store.duels, store.tug, store.guildWar.awards[b.id] ?? 0).points - scoreboardFor(a.id, store.results, store.duels, store.tug, store.guildWar.awards[a.id] ?? 0).points);
+  const myRank = ranked.findIndex((u) => u.id === me.id) + 1;
+  const bestPct = myResults.filter((r) => !r.practice).length
+    ? Math.max(...myResults.filter((r) => !r.practice).map((r) => r.score)) : null;
+  // Earned badges — every one derived from real activity, locked ones
+  // show what is still needed. Nothing is granted by hand.
+  const badges = [
+    { label: "First test", earned: board.testsDone >= 1, need: "Take 1 test" },
+    { label: "10 tests", earned: board.testsDone >= 10, need: "Take 10 tests" },
+    { label: "25 tests", earned: board.testsDone >= 25, need: "Take 25 tests" },
+    { label: "7-day streak", earned: me.streak >= 7, need: "7 days in a row" },
+    { label: "30-day streak", earned: me.streak >= 30, need: "30 days in a row" },
+    { label: "First win", earned: board.wins >= 1, need: "Win a duel or match" },
+    { label: "5 wins", earned: board.wins >= 5, need: "Win 5 duels/matches" },
+    { label: "500 points", earned: board.points >= 500, need: "Reach 500 points" },
+    { label: "Master", earned: (bestPct ?? 0) >= 90, need: "Score 90%+ in a chapter test" },
+  ];
 
   async function save() {
     setSaving(true);
@@ -47,7 +65,23 @@ export function ProfilePage(props: { theme: "light" | "dark"; onTheme: (t: "ligh
     <div className="page">
       <div className="page-head">
         <h1>Profile</h1>
-        <p className="sub">Change how you appear on PrepLab, and how the portal looks for you.</p>
+        <p>Change how you appear on PrepLab, and how the portal looks for you.</p>
+      </div>
+      <div className="card" style={{ marginBottom: 16, display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
+        <Avatar name={me.displayName} photoUrl={me.photoUrl} size={64} />
+        <div style={{ flex: 1, minWidth: 200 }}>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <strong style={{ fontSize: 19 }}>{me.displayName}</strong>
+            <RoleBadge user={me} />
+            <TitleBadge title={bestPct != null ? rankName(bestPct) : null} />
+          </div>
+          <p className="sub">{me.email} · member since {memberSince}</p>
+        </div>
+        <div style={{ display: "flex", gap: 22, textAlign: "center" }}>
+          <div><div style={{ fontSize: 26, fontWeight: 700 }}>{board.points}</div><div className="sub">Points</div></div>
+          <div><div style={{ fontSize: 26, fontWeight: 700 }}>{myRank > 0 ? `#${myRank}` : "—"}</div><div className="sub">Rank</div></div>
+          <div><div style={{ fontSize: 26, fontWeight: 700, display: "flex", gap: 4, alignItems: "center" }}><Flame size={20} color="#ff9500" />{me.streak}</div><div className="sub">Day streak</div></div>
+        </div>
       </div>
       <div className="card" style={{ marginBottom: 16 }}>
         <h3 style={{ display: "flex", gap: 8, alignItems: "center" }}><User size={18} /> Photo and name</h3>
@@ -80,6 +114,15 @@ export function ProfilePage(props: { theme: "light" | "dark"; onTheme: (t: "ligh
           <div className="card"><div className="sub">Chapters ranked</div><div className="big">{board.chaptersRanked}</div></div>
           <div className="card"><div className="sub">Average score</div><div className="big">{avg}%</div></div>
           <div className="card"><div className="sub">Wins</div><div className="big">{board.wins}</div></div>
+          <div className="card"><div className="sub">Leaderboard rank</div><div className="big">{myRank > 0 ? `#${myRank}` : "—"}</div></div>
+        </div>
+        <h4 style={{ margin: "18px 0 10px", fontSize: 15, display: "flex", gap: 8, alignItems: "center" }}><Award size={16} /> Badges</h4>
+        <div className="badge-grid">
+          {badges.map((b) => (
+            <span key={b.label} className={`earned-badge ${b.earned ? "" : "locked"}`} title={b.earned ? "Earned" : b.need}>
+              {b.earned ? <Trophy size={13} /> : <Lock size={12} />} {b.label}{b.earned ? "" : ` · ${b.need}`}
+            </span>
+          ))}
         </div>
         {board.testsDone === 0 ? <p className="sub" style={{ marginTop: 10 }}>No tests taken yet — take your first test and your stats will appear here.</p> : null}
       </div>
@@ -104,8 +147,8 @@ export function ProfilePage(props: { theme: "light" | "dark"; onTheme: (t: "ligh
       <div className="card" style={{ marginBottom: 16 }}>
         <h3 style={{ display: "flex", gap: 8, alignItems: "center" }}><Sparkles size={18} /> Welcome animation</h3>
         <p className="sub" style={{ margin: "4px 0 12px" }}>Plays when you open the portal in a new tab or reload. Tap anywhere to skip it.</p>
-        <label style={{ display: "flex", gap: 10, alignItems: "center", fontWeight: 600 }}>
-          <input type="checkbox" checked={me.showSplash} onChange={(e) => void updateProfileDoc(me.id, { showSplash: e.target.checked })} />
+        <label style={{ display: "flex", gap: 12, alignItems: "center", fontWeight: 600 }}>
+          <Toggle on={me.showSplash} onChange={(v) => void updateProfileDoc(me.id, { showSplash: v })} label="Play the welcome animation" />
           Play the welcome animation
         </label>
       </div>
@@ -591,6 +634,7 @@ function AdminNotices() {
   const store = useStore();
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
+  const [category, setCategory] = useState("General");
   const [saving, setSaving] = useState(false);
   return (
     <div>
@@ -598,16 +642,21 @@ function AdminNotices() {
         <h4><Megaphone size={15} style={{ verticalAlign: "-2px" }} /> New notice</h4>
         <div className="field"><label>Title</label><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Test on Sunday — timings" /></div>
         <div className="field"><label>Body</label><textarea className="textarea" value={body} onChange={(e) => setBody(e.target.value)} placeholder="What should students know?" /></div>
+        <div className="field"><label>Category</label>
+          <select className="select" value={category} onChange={(e) => setCategory(e.target.value)}>
+            {["General", "Tests", "Timetable", "Holiday", "Announcement"].map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </div>
         <button className="btn" disabled={saving || !title.trim()} onClick={async () => {
           setSaving(true);
-          await saveNotice({ title: title.trim(), body: body.trim(), authorName: store.profile.displayName });
+          await saveNotice({ title: title.trim(), body: body.trim(), authorName: store.profile.displayName, category });
           setSaving(false); setTitle(""); setBody(""); store.toast("Notice posted.");
         }}>{saving ? "Posting…" : "Post notice"}</button>
       </div>
       <div className="card">
         {store.notices.length === 0 ? <EmptyState icon={<Megaphone size={26} />} title="No notices yet" sub="Post the first one above." /> : [...store.notices].sort((a, b) => b.createdAt - a.createdAt).map((n) => (
           <div key={n.id} className="user-row">
-            <div style={{ flex: 1 }}><strong style={{ fontSize: 14 }}>{n.title}</strong><p className="sub">{n.body}</p></div>
+            <div style={{ flex: 1 }}><strong style={{ fontSize: 14 }}>{n.title}</strong> <Chip tone="blue">{n.category || "General"}</Chip><p className="sub">{n.body}</p></div>
             <button className="icon-btn" onClick={() => void deleteNotice(n.id)} aria-label="Delete notice"><Trash2 size={15} /></button>
           </div>
         ))}

@@ -6,7 +6,7 @@ import type { User as FirebaseUser } from "firebase/auth";
 import type {
   PageId, UserProfile, Subject, ClassRow, ChapterRow, RecordingRow,
   PracticeFileRow, TestRow, TestResult, QueryPost,
-  NoticeRow, GuildRow, DuelRow, TugMatch, WallSettings,
+  NoticeRow, GuildRow, DuelRow, TugMatch, WallSettings, GuildWarState,
 } from "./firebase";
 
 export type NavParams = Record<string, string>;
@@ -29,6 +29,7 @@ export type Store = {
   duels: DuelRow[];
   tug: TugMatch[];
   wall: WallSettings;
+  guildWar: GuildWarState;
   page: PageId;
   params: NavParams;
   go: (page: PageId, params?: NavParams) => void;
