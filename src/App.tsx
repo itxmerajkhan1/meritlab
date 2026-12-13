@@ -28,18 +28,18 @@ import { GuildsPage, WallPage, OnlinePage, QueryPage, NoticesPage, LeaderboardPa
 import { ProfilePage, AdminPage } from "./pages/admin";
 
 const NAV: { id: PageId; label: string; icon: React.ReactNode }[] = [
-  { id: "home", label: "Home", icon: <Home size={19} /> },
-  { id: "courses", label: "Courses", icon: <BookOpen size={19} /> },
-  { id: "practice", label: "Practice tests", icon: <ClipboardList size={19} /> },
-  { id: "leaderboard", label: "Leaderboard", icon: <Trophy size={19} /> },
-  { id: "duels", label: "Duels", icon: <Swords size={19} /> },
-  { id: "tug", label: "Tug of War", icon: <Zap size={19} /> },
-  { id: "guilds", label: "Guild Wars", icon: <Castle size={19} /> },
-  { id: "online", label: "Who's online", icon: <Users size={19} /> },
-  { id: "wall", label: "Wall of Shame", icon: <Ghost size={19} /> },
-  { id: "query", label: "Query Board", icon: <MessageCircle size={19} /> },
-  { id: "notices", label: "Notice Board", icon: <Megaphone size={19} /> },
-  { id: "profile", label: "Profile", icon: <User size={19} /> },
+  { id: "home", label: "Home", icon: <Home size={18} /> },
+  { id: "courses", label: "Courses", icon: <BookOpen size={18} /> },
+  { id: "practice", label: "Practice tests", icon: <ClipboardList size={18} /> },
+  { id: "leaderboard", label: "Leaderboard", icon: <Trophy size={18} /> },
+  { id: "duels", label: "Duels", icon: <Swords size={18} /> },
+  { id: "tug", label: "Tug of War", icon: <Zap size={18} /> },
+  { id: "guilds", label: "Guild Wars", icon: <Castle size={18} /> },
+  { id: "online", label: "Who's online", icon: <Users size={18} /> },
+  { id: "wall", label: "Wall of Shame", icon: <Ghost size={18} /> },
+  { id: "query", label: "Query Board", icon: <MessageCircle size={18} /> },
+  { id: "notices", label: "Notice Board", icon: <Megaphone size={18} /> },
+  { id: "profile", label: "Profile", icon: <User size={18} /> },
 ];
 
 /* PrepLab logo — bold P lettermark on the app's blue gradient, with a
@@ -160,21 +160,6 @@ function AuthedApp(props: { uid: string; isAdmin: boolean; email: string }) {
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, []);
-
-  // Cursor-following blue glow: a soft radial glow tracks the mouse
-  // over the main content. Positions live on :root as --mx / --my.
-  useEffect(() => {
-    let raf = 0;
-    const onMove = (e: PointerEvent) => {
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() => {
-        document.documentElement.style.setProperty("--mx", `${(e.clientX / window.innerWidth) * 100}%`);
-        document.documentElement.style.setProperty("--my", `${(e.clientY / window.innerHeight) * 100}%`);
-      });
-    };
-    window.addEventListener("pointermove", onMove);
-    return () => { window.removeEventListener("pointermove", onMove); cancelAnimationFrame(raf); };
   }, []);
 
   // Presence: heartbeat every 60s while the app is open.
@@ -326,7 +311,6 @@ function AuthedApp(props: { uid: string; isAdmin: boolean; email: string }) {
     <StoreContext.Provider value={store}>
       <div className="app">
         <div className="wave-bg" />
-        <div className="cursor-glow" aria-hidden />
         <aside className="sidebar">
           <div className="logo-row"><LogoMark /><span>PrepLab</span></div>
           <nav className="nav">
@@ -337,7 +321,7 @@ function AuthedApp(props: { uid: string; isAdmin: boolean; email: string }) {
             ))}
             {props.isAdmin ? (
               <button className={`nav-item ${page === "admin" ? "active" : ""}`} onClick={() => go("admin")}>
-                <ShieldCheck size={19} /><span>Admin</span>
+                <ShieldCheck size={18} /><span>Admin</span>
               </button>
             ) : null}
           </nav>

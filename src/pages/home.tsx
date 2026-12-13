@@ -170,7 +170,7 @@ export function HomePage() {
         <div>
           <div className="date-line">{dateLine}</div>
           <h1 className="greeting">{greeting(firstName(me.displayName))}</h1>
-          <p className="sub" style={{ fontSize: 16 }}>You&apos;re all caught up. Pick up where you left off.</p>
+          <p className="sub">You&apos;re all caught up. Pick up where you left off.</p>
         </div>
         <div className="head-actions">
           <button className="btn btn-ghost" onClick={store.openAsk}><CircleHelp size={16} /> Ask a question</button>
@@ -219,7 +219,7 @@ export function HomePage() {
                   {resume.chapter.number}
                 </span>
                 <div style={{ flex: 1, minWidth: 200 }}>
-                  <strong style={{ fontSize: 16.5 }}>Ch. {resume.chapter.number} — {resume.chapter.title}</strong>
+                  <strong style={{ fontSize: 17, fontWeight: 600 }}>Ch. {resume.chapter.number} — {resume.chapter.title}</strong>
                   <p className="sub">{resume.cls?.name} · {resume.recs} recordings{resume.bestPct != null ? ` · best score ${resume.bestPct}%` : " · not started yet"}</p>
                   <div className="progress" style={{ marginTop: 10 }}>
                     <div style={{ width: `${resume.bestPct ?? 0}%` }} />
@@ -234,7 +234,7 @@ export function HomePage() {
           {nextTest ? (
             <div className="card">
               <Chip tone="blue">Up next · Ch. {nextTest.chapter.number} · {takenTestIds.has(nextTest.test.id) ? "Taken" : "Not started"}</Chip>
-              <h3 style={{ fontSize: 22, margin: "10px 0 6px" }}>{nextTest.chapter.title} — Test {nextTest.test.number}</h3>
+              <h3 style={{ fontSize: 24, fontWeight: 600, letterSpacing: "-0.01em", margin: "10px 0 6px" }}>{nextTest.chapter.title} — Test {nextTest.test.number}</h3>
               <p className="sub">{nextTest.realQ} questions · {nextTest.test.minutes} minutes · {nextTest.realQ * 4} points</p>
               <button className="btn" style={{ marginTop: 14 }} onClick={() => store.go("practice", { test: nextTest.test.id })}>Take this test →</button>
             </div>
@@ -273,7 +273,7 @@ export function HomePage() {
               return (
                 <button key={s.id} className="card" style={{ textAlign: "left", color: "var(--text)" }} onClick={() => store.go("courses", { subject: s.id })}>
                   <SubjectIcon icon={s.icon} color={s.color} size={20} />
-                  <div style={{ fontWeight: 700, marginTop: 10 }}>{s.name}</div>
+                  <div style={{ fontWeight: 600, fontSize: 17, marginTop: 12 }}>{s.name}</div>
                   <div className="sub">{cls.length === 0 ? "No classes yet" : `${cls.length} ${cls.length === 1 ? "class" : "classes"} · ${chCount} chapters`}</div>
                 </button>
               );
@@ -599,26 +599,28 @@ function ClassDetail(props: { clsId: string; onOpenChapter: (id: string) => void
         </div>
       </div>
       <div className="section-head"><h2>Chapters</h2><p>{doneCount} of {chs.length} completed</p></div>
-      <div className="chapter-cards">
+      <div className="card chapter-list">
         {chs.map((ch) => {
           const r = recordingsOfChapter(store, ch.id);
           const f = filesOfChapter(store, ch.id);
           const done = chapterCompleted(store, ch.id);
           const dur = totalDuration(r);
           return (
-            <button className="chapter-card" key={ch.id} onClick={() => props.onOpenChapter(ch.id)}>
-              <span className="chapter-num" style={{ background: hex, color: "#fff" }}>{ch.number}</span>
+            <button className="chapter-list-row" key={ch.id} onClick={() => props.onOpenChapter(ch.id)}>
+              <span className="chapter-num">{ch.number}</span>
               <span style={{ flex: 1, minWidth: 0 }}>
                 <span className="cc-title" style={{ display: "block" }}>{ch.title}</span>
                 <span className="cc-meta" style={{ display: "block" }}>
                   {r.length} recording{r.length === 1 ? "" : "s"}{dur ? ` · ${dur}` : ""} · {f.length} practice file{f.length === 1 ? "" : "s"}
                 </span>
-                <span style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
-                  {done ? <span className="chip chip-green"><CheckCircle2 size={11} /> Completed</span> : null}
-                  {nextUp && nextUp.id === ch.id ? <span className="chip chip-blue">Next up</span> : null}
-                </span>
+                {done || (nextUp && nextUp.id === ch.id) ? (
+                  <span style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+                    {done ? <span className="chip chip-green"><CheckCircle2 size={11} /> Completed</span> : null}
+                    {nextUp && nextUp.id === ch.id ? <span className="chip chip-blue">Next up</span> : null}
+                  </span>
+                ) : null}
               </span>
-              <ChevronRight size={16} color="var(--muted)" style={{ flex: "0 0 auto", marginTop: 4 }} />
+              <ChevronRight size={18} color="var(--muted)" style={{ flex: "0 0 auto" }} />
             </button>
           );
         })}
